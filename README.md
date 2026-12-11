@@ -2,6 +2,8 @@
 
 ![Formigueiro em corte transversal, com a rainha na câmara real, operárias, cria e celeiro](preview.svg)
 
+**▶ [Jogar direto no navegador](https://henrique4kss-cyber.github.io/Simulador-de-formigueiro/)** — sem baixar nada. No PC ele fica na horizontal, ocupando a tela larga, e fica melhor para acompanhar a colônia; no celular em pé, continua vertical.
+
 Um formigueiro vivo em um único arquivo HTML — sem dependências, sem instalação. É só abrir o `index.html` no navegador, no celular ou no PC.
 
 ## Como a colônia funciona
