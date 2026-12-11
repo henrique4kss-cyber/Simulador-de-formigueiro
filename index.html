@@ -1,0 +1,2493 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Simulador de Formigas</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  html, body { height: 100%; }
+  body {
+    overflow: hidden; background: #0b0c10; color: #f3f4f6;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  #stage { position: fixed; inset: 0; overflow: hidden; background: #0b0c10; }
+  #stage:fullscreen { background: #000; }
+  canvas { position: absolute; display: block; touch-action: none; }
+
+  .ui { transition: opacity .35s ease; }
+  body.immersive .ui, #stage:fullscreen .ui { opacity: 0; pointer-events: none !important; }
+
+  #top-hud {
+    position: absolute; z-index: 10; pointer-events: none;
+    top: calc(10px + env(safe-area-inset-top, 0px)); left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+  }
+  #stats {
+    background: rgba(15,17,23,.78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 7px 13px 8px;
+    max-width: calc(100vw - 76px);
+  }
+  #stats .main { font-size: 13px; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
+  #stats .main .clock { color: #fbbf24; font-variant-numeric: tabular-nums; }
+  #stats .sub { font-size: 11px; color: #9ca3af; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #stats .sub b { color: #e5e7eb; font-weight: 600; }
+  .queen-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: #ef4444; box-shadow: 0 0 6px #ef4444; margin-right: 5px; vertical-align: 1px; }
+  .queen-dot.active { background: #10b981; box-shadow: 0 0 6px #10b981; }
+
+  .iconbtn {
+    /* o pai (#top-hud) tem pointer-events:none para não bloquear o canvas;
+       o botão precisa reativar, senão o clique atravessa e cai no canvas */
+    pointer-events: auto;
+    flex: 0 0 auto; width: 42px; height: 42px; border-radius: 999px; cursor: pointer;
+    display: grid; place-items: center; color: #e5e7eb;
+    background: rgba(15,17,23,.78); border: 1px solid rgba(255,255,255,.1);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .iconbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .iconbtn:active { transform: scale(.95); }
+
+  #toast {
+    position: absolute; z-index: 10; pointer-events: none;
+    top: calc(66px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
+    background: rgba(15,17,23,.85); border: 1px solid rgba(255,255,255,.1);
+    color: #d1d5db; font-size: 11.5px; padding: 5px 12px; border-radius: 999px;
+    opacity: 0; transition: opacity .25s ease; white-space: nowrap; max-width: calc(100vw - 24px);
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  #toast.visible { opacity: 1; }
+
+  #bottom-hud {
+    position: absolute; z-index: 10; left: 12px; right: 12px;
+    bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    display: flex; align-items: center; gap: 6px;
+    background: rgba(15,17,23,.84); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,.09); border-radius: 20px; padding: 6px;
+    max-width: 340px; margin: 0 auto;
+  }
+  .hud-btn {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    background: transparent; border: 1px solid transparent; border-radius: 14px;
+    padding: 7px 4px; color: #d1d5db; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .hud-btn:active { transform: scale(.95); background: rgba(255,255,255,.08); }
+  .hud-btn svg { width: 17px; height: 17px; }
+  .hud-btn .speed-val { font-size: 14px; font-weight: 700; line-height: 17px; color: #fbbf24; }
+  .sep { width: 1px; align-self: stretch; background: rgba(255,255,255,.08); margin: 4px 0; }
+
+  #confirm-overlay {
+    position: absolute; inset: 0; z-index: 30; display: none;
+    background: rgba(0,0,0,.65); backdrop-filter: blur(4px);
+    justify-content: center; align-items: center; padding: 20px;
+  }
+  #confirm-overlay.open { display: flex; }
+  .confirm-card {
+    background: #161922; border: 1px solid rgba(255,255,255,.12); border-radius: 20px;
+    padding: 18px; width: 100%; max-width: 280px; text-align: center;
+  }
+  .confirm-card p { font-size: 14px; color: #e5e7eb; margin-bottom: 16px; line-height: 1.4; }
+  .confirm-actions { display: flex; gap: 8px; }
+  .confirm-actions button {
+    flex: 1; padding: 10px; border-radius: 12px; border: none;
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .btn-cancel { background: rgba(255,255,255,.08); color: #d1d5db; }
+  .btn-confirm { background: #ef4444; color: #fff; }
+
+  canvas { transform-origin: 0 0; }
+  body.zoomed canvas { cursor: grab; }
+  body.panning canvas { cursor: grabbing; }
+  #btn-pause, .sep-pause { display: none; }
+  #key-hints {
+    display: none; position: absolute; z-index: 10; pointer-events: none;
+    left: 20px; bottom: 20px; max-width: 430px;
+    background: rgba(15,17,23,.62); border: 1px solid rgba(255,255,255,.07);
+    border-radius: 14px; padding: 8px 12px;
+    font-size: 11.5px; line-height: 1.55; color: #9ca3af;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  #key-hints b { color: #e5e7eb; font-weight: 650; }
+  #btn-view-reset {
+    display: none; position: absolute; z-index: 11; cursor: pointer;
+    left: 50%; transform: translateX(-50%);
+    bottom: calc(92px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    background: rgba(15,17,23,.85); color: #e5e7eb; font: inherit;
+    font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,.14);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  body.zoomed #btn-view-reset { display: block; }
+  button:focus-visible { outline: 2px solid #fbbf24; outline-offset: 2px; }
+
+  /* PC e telas largas em paisagem: o formigueiro ocupa o monitor,
+     estatísticas legíveis, controles no canto e dicas de teclado */
+  @media (min-width: 900px) and (min-height: 520px) and (orientation: landscape) {
+    #top-hud { top: 18px; left: 20px; right: 20px; }
+    #stats { padding: 10px 16px 11px; border-radius: 18px; }
+    #stats .main { font-size: 15px; }
+    #stats .sub { font-size: 12.5px; margin-top: 3px; }
+    .iconbtn { width: 46px; height: 46px; }
+    .iconbtn:hover, #btn-view-reset:hover { background: rgba(38,42,54,.9); }
+    #toast { top: 84px; font-size: 12.5px; padding: 7px 14px; }
+    #bottom-hud {
+      left: auto; right: 20px; bottom: 20px; margin: 0; width: 380px; max-width: none;
+    }
+    #btn-pause { display: flex; }
+    .sep-pause { display: block; }
+    .hud-btn { font-size: 12px; padding: 8px 4px; }
+    .hud-btn:hover { background: rgba(255,255,255,.08); }
+    #key-hints { display: block; }
+    #btn-view-reset { bottom: 104px; }
+    .confirm-card { max-width: 340px; padding: 22px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="sim-canvas" aria-label="Formigueiro vertical vivo, fundado pela rainha"></canvas>
+
+  <div id="top-hud" class="ui">
+    <div id="stats" aria-live="off">
+      <div class="main"><span class="clock" id="stat-clock">--:--</span> · <span id="stat-ants">1 formiga</span> · <span id="stat-age">colônia recém-fundada</span></div>
+      <div class="sub"><span id="queen-indicator" class="queen-dot active"></span>Rainha · Cria <b id="stat-brood">0</b> · Celeiro <b id="stat-food">0</b> · <span id="stat-phase">fundação</span></div>
+    </div>
+    <button id="btn-fullscreen" class="iconbtn" aria-label="Tela cheia — só o formigueiro. Toque duas vezes para sair." title="Tela cheia — só o formigueiro (toque duas vezes para sair)">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </div>
+
+  <div id="toast" class="ui"></div>
+
+  <div id="key-hints" class="ui" aria-hidden="true">
+    <b>F</b> tela cheia · <b>Espaço</b> pausa · <b>1</b> <b>2</b> <b>3</b> velocidade ·
+    <b>H</b> esconder interface · <b>R</b> reiniciar<br>
+    Roda do mouse: zoom · arrastar: mover a vista · <b>0</b>: vista inteira ·
+    clique duplo: tela cheia
+  </div>
+  <button id="btn-view-reset" class="ui" aria-label="Voltar à vista inteira do formigueiro">Vista inteira (0)</button>
+
+  <div id="bottom-hud" class="ui">
+    <button class="hud-btn" id="btn-speed" aria-label="Velocidade da colônia">
+      <span class="speed-val" id="speed-val">1x</span>
+      <span>Velocidade</span>
+    </button>
+    <div class="sep sep-pause"></div>
+    <button class="hud-btn" id="btn-pause" aria-label="Pausar ou continuar a colônia (Espaço)">
+      <span class="speed-val" id="pause-icon" aria-hidden="true">&#10073;&#10073;</span>
+      <span id="pause-label">Pausar</span>
+    </button>
+    <div class="sep"></div>
+    <button class="hud-btn" id="btn-reset" aria-label="Reiniciar formigueiro">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+        <path d="M3 3v5h5"/>
+      </svg>
+      <span>Reiniciar</span>
+    </button>
+  </div>
+
+  <div id="confirm-overlay">
+    <div class="confirm-card">
+      <p>Reiniciar e apagar o progresso salvo para começar uma nova colônia do zero?</p>
+      <div class="confirm-actions">
+        <button class="btn-cancel" id="cancel-reset">Cancelar</button>
+        <button class="btn-confirm" id="confirm-reset">Reiniciar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  /* ============================================================
+     Formigueiro Vertical — fundação do zero
+     A primeira e única formiga é a rainha. Ela escava a câmara
+     real, põe os primeiros ovos com as reservas do próprio corpo
+     e a colônia cresce aos poucos a partir dela.
+     Dia e noite são REAIS: o relógio da colônia é o relógio do
+     aparelho (24h de verdade). A cria se desenvolve mais rápido
+     que na natureza para dar para acompanhar o crescimento.
+     Performance: grade de areia CELL_SIZE=4, terreno em buffer
+     offscreen atualizado só nas células que mudam, sem alocações
+     no laço principal. Leve para celular.
+     O usuário não coloca comida: ela cai sozinha na superfície,
+     esporadicamente, conforme a necessidade da colônia (estoque
+     baixo + muita cria = cai mais; celeiro cheio = quase nada).
+     PC e celular: no monitor a terra nasce larga, em paisagem,
+     ocupando a janela, com zoom/pan no mouse e atalhos de teclado;
+     no celular em pé continua o formigueiro vertical de sempre.
+     Salvamento: o estado completo da colônia é salvo no aparelho
+     (localStorage) a cada 5s e ao fechar/minimizar; ao abrir de
+     novo, a mesma colônia continua de onde parou, com a idade
+     contando desde a fundação original. Só o botão Reiniciar
+     apaga o progresso e começa outra colônia do zero.
+     ============================================================ */
+  var SAVE_KEY = 'simulador_formigueiro_save_v1';
+  var stage = document.getElementById('stage');
+  var canvas = document.getElementById('sim-canvas');
+  var ctx = canvas.getContext('2d', { alpha: false });
+
+  var elClock = document.getElementById('stat-clock');
+  var elAnts = document.getElementById('stat-ants');
+  var elAge = document.getElementById('stat-age');
+  var elBrood = document.getElementById('stat-brood');
+  var elFood = document.getElementById('stat-food');
+  var elPhase = document.getElementById('stat-phase');
+  var elQueenDot = document.getElementById('queen-indicator');
+  var elToast = document.getElementById('toast');
+  var btnSpeed = document.getElementById('btn-speed');
+  var elSpeedVal = document.getElementById('speed-val');
+  var btnReset = document.getElementById('btn-reset');
+  var btnFs = document.getElementById('btn-fullscreen');
+  var btnPause = document.getElementById('btn-pause');
+  var elPauseIcon = document.getElementById('pause-icon');
+  var elPauseLabel = document.getElementById('pause-label');
+  var btnViewReset = document.getElementById('btn-view-reset');
+  var confirmOverlay = document.getElementById('confirm-overlay');
+
+  var CELL = 4;
+  var cols = 90, rows = 170, surfaceRow = 30;
+  var width = 360, height = 680;
+
+  var AIR = 0, SAND = 1, PEBBLE = 2, WALL = 3;
+  var grid = null, colorGrid = null;
+  var homePheromone = null, foodPheromone = null, digBlueprint = null;
+  /* campos de distância pelos túneis (BFS): é o "mapa" que as formigas
+     usam para ir e voltar sem ficar empurrando parede — entrada,
+     câmara real, celeiro e frente de escavação */
+  var distEntrance = null, distRoyal = null, distFood = null, distDig = null;
+  var lastFieldFrame = -9999;
+  var rowBg = [];               // cor do fundo do túnel por linha
+  var grass = [];               // tufos de grama pré-calculados
+
+  var terrainCanvas = document.createElement('canvas');
+  var terrainCtx = terrainCanvas.getContext('2d');
+
+  var ants = [], foods = [], broods = [], chambers = [];
+  var particles = [];           // grãos de areia / poeira ao escavar e depositar
+  var queenRef = null;
+  var simSpeed = 1;
+  var frameCount = 0;
+  var surfaceFoodTimer = 0;
+  var lastFoodToastAt = 0;
+  var foundedAt = Date.now();
+  var milestones = {};
+  var toastTimeout = null;
+  var paused = false;
+  /* vista do PC: zoom com a roda do mouse e arrastar para mover.
+     É só a câmera (transform no canvas) — a simulação não muda. */
+  var viewZoom = 1, panX = 0, panY = 0;
+  var baseLeft = 0, baseTop = 0, baseW = 0, baseH = 0, stageW = 0, stageH = 0;
+
+  /* ---------- salvamento e carregamento ----------
+     Salva o estado completo da colônia no aparelho: grade de areia,
+     cores, blueprint, feromônios, formigas, comida, cria, câmaras,
+     grama, data de fundação, velocidade e marcos. As grades vão
+     codificadas em bytes (base64) para o save ficar leve e o
+     autosave de 5 em 5 segundos não travar o celular. */
+  function bytesToB64(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i += 8192) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + 8192)));
+    }
+    return btoa(s);
+  }
+  function b64ToBytes(str, expected) {
+    if (typeof str !== 'string') return null;
+    var bin = atob(str);
+    if (expected && bin.length !== expected) return null;
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function quantize(arr) {           // Float32 0..1 -> byte
+    var out = new Uint8Array(arr.length);
+    for (var i = 0; i < arr.length; i++) {
+      out[i] = Math.max(0, Math.min(255, Math.round(arr[i] * 255)));
+    }
+    return out;
+  }
+  function dequantize(bytes) {
+    var out = new Float32Array(bytes.length);
+    for (var i = 0; i < bytes.length; i++) out[i] = bytes[i] / 255;
+    return out;
+  }
+  function packColors() {            // 'rgb(r,g,b)' / '#rrggbb' -> 3 bytes por célula
+    var out = new Uint8Array(colorGrid.length * 3);
+    for (var i = 0; i < colorGrid.length; i++) {
+      var c = colorGrid[i];
+      if (!c) continue;
+      if (c.charAt(0) === '#') {
+        out[i * 3] = parseInt(c.substr(1, 2), 16);
+        out[i * 3 + 1] = parseInt(c.substr(3, 2), 16);
+        out[i * 3 + 2] = parseInt(c.substr(5, 2), 16);
+      } else {
+        var m = c.match(/\d+/g);
+        if (m && m.length >= 3) {
+          out[i * 3] = +m[0]; out[i * 3 + 1] = +m[1]; out[i * 3 + 2] = +m[2];
+        }
+      }
+    }
+    return out;
+  }
+
+  function saveState() {
+    if (!grid || !ants || ants.length === 0) return;
+    try {
+      var serializedAnts = [];
+      for (var i = 0; i < ants.length; i++) {
+        var a = ants[i];
+        serializedAnts.push({
+          caste: a.caste, x: a.x, y: a.y, vx: a.vx, vy: a.vy,
+          angle: a.angle, legPhase: a.legPhase, bobPhase: a.bobPhase,
+          antennaPhase: a.antennaPhase, carrying: a.carrying,
+          energy: a.energy, digCooldown: a.digCooldown, layCooldown: a.layCooldown,
+          settled: a.settled, size: a.size, speedFactor: a.speedFactor,
+          boldness: a.boldness, diligence: a.diligence, wander: a.wander,
+          bornFrame: a.bornFrame, tint: a.tint || 0,
+          pauseTimer: a.pauseTimer, pauseCooldown: a.pauseCooldown,
+          grooming: a.grooming, resting: a.resting, carryTimer: a.carryTimer,
+          digAnim: a.digAnim, feedAnim: a.feedAnim, patrolX: a.patrolX,
+          stuckTimer: a.stuckTimer, lastX: a.lastX, lastY: a.lastY
+        });
+      }
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        v: 2,
+        cols: cols, rows: rows, surfaceRow: surfaceRow,
+        foundedAt: foundedAt,
+        frameCount: frameCount,
+        surfaceFoodTimer: surfaceFoodTimer,
+        simSpeed: simSpeed,
+        milestones: milestones,
+        chambers: chambers,
+        grass: grass,
+        grid: bytesToB64(grid),
+        colors: bytesToB64(packColors()),
+        digBlueprint: bytesToB64(quantize(digBlueprint)),
+        homePheromone: bytesToB64(quantize(homePheromone)),
+        foodPheromone: bytesToB64(quantize(foodPheromone)),
+        ants: serializedAnts,
+        foods: foods,
+        broods: broods
+      }));
+    } catch (e) {
+      // armazenamento cheio ou bloqueado: a colônia segue sem salvar
+    }
+  }
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return false;
+      var s = JSON.parse(raw);
+      if (!s || !s.grid || !s.ants || s.ants.length === 0 || s.ants.length > 300) return false;
+      if (!(s.cols >= 40 && s.cols <= 430 && s.rows >= 80 && s.rows <= 320)) return false;
+      if (s.cols * s.rows > 95000) return false;
+      if (!(s.surfaceRow > 4 && s.surfaceRow < s.rows - 10)) return false;
+      var total = s.cols * s.rows;
+
+      var loadedGrid, loadedColors, loadedBlueprint, loadedHome, loadedFoodP;
+      if (Array.isArray(s.grid)) {
+        // formato em arrays puros (versão do Gemini): aceita também
+        if (s.grid.length !== total || !Array.isArray(s.colorGrid) ||
+            s.colorGrid.length !== total) return false;
+        loadedGrid = new Uint8Array(s.grid);
+        loadedColors = s.colorGrid;
+        loadedBlueprint = new Float32Array(s.digBlueprint || []);
+        loadedHome = new Float32Array(s.homePheromone || []);
+        loadedFoodP = new Float32Array(s.foodPheromone || []);
+        if (loadedBlueprint.length !== total) loadedBlueprint = new Float32Array(total);
+        if (loadedHome.length !== total) loadedHome = new Float32Array(total);
+        if (loadedFoodP.length !== total) loadedFoodP = new Float32Array(total);
+      } else {
+        var gridBytes = b64ToBytes(s.grid, total);
+        var colorBytes = b64ToBytes(s.colors, total * 3);
+        var blueprintBytes = b64ToBytes(s.digBlueprint, total);
+        var homeBytes = b64ToBytes(s.homePheromone, total);
+        var foodBytes = b64ToBytes(s.foodPheromone, total);
+        if (!gridBytes || !colorBytes || !blueprintBytes || !homeBytes || !foodBytes) return false;
+        loadedGrid = gridBytes;
+        loadedColors = new Array(total);
+        for (var ci = 0; ci < total; ci++) {
+          loadedColors[ci] = loadedGrid[ci] === AIR ? null :
+            'rgb(' + colorBytes[ci * 3] + ',' + colorBytes[ci * 3 + 1] + ',' + colorBytes[ci * 3 + 2] + ')';
+        }
+        loadedBlueprint = dequantize(blueprintBytes);
+        loadedHome = dequantize(homeBytes);
+        loadedFoodP = dequantize(foodBytes);
+      }
+
+      cols = s.cols; rows = s.rows; surfaceRow = s.surfaceRow;
+      width = cols * CELL; height = rows * CELL;
+      canvas.width = width; canvas.height = height;
+      terrainCanvas.width = width; terrainCanvas.height = height;
+      fitCanvas();
+
+      foundedAt = s.foundedAt || Date.now();   // idade desde a fundação original
+      frameCount = s.frameCount || 0;
+      surfaceFoodTimer = s.surfaceFoodTimer || 0;
+      simSpeed = (s.simSpeed === 2 || s.simSpeed === 5) ? s.simSpeed : 1;
+      elSpeedVal.textContent = simSpeed + 'x';
+      milestones = s.milestones || {};
+      chambers = Array.isArray(s.chambers) ? s.chambers : [];
+      grass = Array.isArray(s.grass) ? s.grass : [];
+
+      grid = loadedGrid;
+      colorGrid = loadedColors;
+      digBlueprint = loadedBlueprint;
+      homePheromone = loadedHome;
+      foodPheromone = loadedFoodP;
+      distEntrance = distRoyal = distFood = distDig = null;
+      lastFieldFrame = -9999;
+
+      rowBg = [];
+      for (var y = 0; y < rows; y++) {
+        var d = Math.max(0, Math.min(1, (y - surfaceRow) / Math.max(1, rows - surfaceRow)));
+        rowBg[y] = 'rgb(' + Math.round(28 - d * 15) + ',' + Math.round(22 - d * 12) + ',' + Math.round(19 - d * 11) + ')';
+      }
+      terrainCtx.clearRect(0, 0, width, height);
+      for (var yy = 0; yy < rows; yy++) {
+        for (var xx = 0; xx < cols; xx++) paintCell(xx, yy);
+      }
+
+      ants = []; queenRef = null;
+      var defaults = {
+        vx: 0, vy: 0, angle: 0, legPhase: 0, bobPhase: 0, antennaPhase: 0,
+        carrying: null, energy: 100, digCooldown: 0, layCooldown: 200,
+        settled: false, size: 1, speedFactor: 1, boldness: 0.5, diligence: 0.5,
+        wander: 0, bornFrame: 0, tint: 0, pauseTimer: 0, pauseCooldown: 300,
+        grooming: false, resting: false, carryTimer: 0, digAnim: 0,
+        feedAnim: 0, patrolX: 0, stuckTimer: 0
+      };
+      for (var i = 0; i < s.ants.length; i++) {
+        var sa = s.ants[i];
+        if (!sa || typeof sa.x !== 'number' || typeof sa.y !== 'number') continue;
+        for (var k in defaults) if (sa[k] === undefined) sa[k] = defaults[k];
+        sa.x = Math.max(2, Math.min(cols - 3, sa.x));
+        sa.y = Math.max(2, Math.min(rows - 3, sa.y));
+        if (sa.lastX === undefined) sa.lastX = sa.x;
+        if (sa.lastY === undefined) sa.lastY = sa.y;
+        sa.palette = antPalette(sa.caste, sa.tint, 0);
+        sa.palettePale = antPalette(sa.caste, sa.tint, 0.72);
+        sa.paletteMid = antPalette(sa.caste, sa.tint, 0.36);
+        ants.push(sa);
+        if (sa.caste === 'queen') queenRef = sa;
+      }
+      if (!queenRef || ants.length === 0) return false;   // save sem rainha: recomeça
+
+      foods = Array.isArray(s.foods) ? s.foods : [];
+      broods = Array.isArray(s.broods) ? s.broods : [];
+      particles = [];
+
+      var expanded = expandForWideScreen();
+      updateClock();
+      updateHUD();
+      showToast(expanded
+        ? 'Progresso restaurado — e a terra se alargou para a tela do PC.'
+        : 'Progresso da colônia restaurado.');
+      if (expanded) saveState();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /* Colônia salva estreita (fundada no celular ou numa janela pequena)
+     aberta num monitor largo: a terra se alarga para os lados em vez de
+     ficar uma faixa vertical no meio da tela. O ninho inteiro — areia
+     escavada, rainha, operárias, cria, comida e câmaras — é deslocado
+     para o centro, terra nova entra dos dois lados com câmaras futuras
+     no blueprint, e nada do progresso se perde. */
+  function expandForWideScreen() {
+    var rect = stage.getBoundingClientRect();
+    var wideScreen = rect.width >= 900 && rect.height >= 520 &&
+                     rect.width > rect.height * 1.15;
+    if (!wideScreen) return false;
+    var aspect = rect.width / rect.height;
+    if (cols / rows >= aspect * 0.78) return false;   // já é larga o bastante
+    var targetCols = Math.min(430, Math.round(rows * aspect));
+    targetCols = Math.min(targetCols, Math.floor(95000 / rows));
+    if (targetCols < cols + 40) return false;
+
+    var oldCols = cols;
+    var offsetX = Math.floor((targetCols - oldCols) / 2);
+    var total = targetCols * rows;
+    var grid2 = new Uint8Array(total);
+    var colors2 = new Array(total);
+    var blueprint2 = new Float32Array(total);
+    var home2 = new Float32Array(total);
+    var foodP2 = new Float32Array(total);
+    cols = targetCols;   // sandColor já usa a largura nova
+
+    for (var y = 0; y < rows; y++) {
+      for (var x = 0; x < cols; x++) {
+        var i2 = y * cols + x;
+        if (x >= offsetX && x < offsetX + oldCols) {
+          var i1 = y * oldCols + (x - offsetX);
+          grid2[i2] = grid[i1];
+          colors2[i2] = colorGrid[i1];
+          blueprint2[i2] = digBlueprint[i1];
+          home2[i2] = homePheromone[i1];
+          foodP2[i2] = foodPheromone[i1];
+        } else if (x === 0 || x === cols - 1 || y === rows - 1) {
+          grid2[i2] = WALL; colors2[i2] = '#1c1917';
+        } else if (y < surfaceRow) {
+          grid2[i2] = AIR; colors2[i2] = null;
+        } else if (y > surfaceRow + 6 && Math.random() < 0.012) {
+          grid2[i2] = PEBBLE;
+          var shade = 75 + Math.floor(Math.random() * 45);
+          colors2[i2] = 'rgb(' + shade + ',' + (shade - 4) + ',' + (shade - 8) + ')';
+        } else {
+          grid2[i2] = SAND; colors2[i2] = sandColor(x, y);
+        }
+      }
+      // as antigas paredes de vidro viram terra comum
+      var edges = [offsetX, offsetX + oldCols - 1];
+      for (var e = 0; e < 2; e++) {
+        var ei = y * cols + edges[e];
+        if (y < surfaceRow) { grid2[ei] = AIR; colors2[ei] = null; }
+        else if (y < rows - 1) { grid2[ei] = SAND; colors2[ei] = sandColor(edges[e], y); }
+      }
+    }
+    grid = grid2; colorGrid = colors2;
+    digBlueprint = blueprint2; homePheromone = home2; foodPheromone = foodP2;
+    distEntrance = distRoyal = distFood = distDig = null;
+    lastFieldFrame = -9999;
+
+    var k;
+    for (k = 0; k < ants.length; k++) {
+      ants[k].x += offsetX;
+      ants[k].lastX = (ants[k].lastX || ants[k].x) + offsetX;
+      if (ants[k].patrolX) ants[k].patrolX += offsetX;
+    }
+    for (k = 0; k < foods.length; k++) foods[k].x += offsetX;
+    for (k = 0; k < broods.length; k++) broods[k].x += offsetX;
+    for (k = 0; k < chambers.length; k++) chambers[k].x += offsetX;
+    for (k = 0; k < grass.length; k++) grass[k].x += offsetX * CELL;
+    for (var gx = 3; gx < cols - 3; gx++) {
+      if (gx >= offsetX - 3 && gx < offsetX + oldCols + 3) continue;
+      if (Math.random() < 0.55) {
+        grass.push({ x: gx * CELL + Math.random() * 3,
+                     h: 5 + Math.random() * 8, lean: (Math.random() - 0.5) * 5 });
+      }
+    }
+
+    // câmaras futuras na terra nova, para o ninho ocupar a largura
+    var entranceX = Math.floor(cols / 2);
+    var zones = [Math.floor(offsetX / 2), cols - Math.floor(offsetX / 2)];
+    var depths = [0.34, 0.58, 0.82];
+    var added = 0;
+    for (var z = 0; z < zones.length; z++) {
+      for (var d = 0; d < depths.length; d++) {
+        var cx = Math.max(16, Math.min(cols - 16,
+          zones[z] + Math.floor((Math.random() - 0.5) * 14)));
+        var cy = Math.min(rows - 10,
+          surfaceRow + Math.floor((rows - surfaceRow) * depths[d]));
+        var priority = Math.max(0.28, 0.72 - added * 0.07);
+        chambers.push({ x: cx, y: cy, r: 6.5,
+                        type: added % 2 === 0 ? 'food' : 'nursery' });
+        connectPoints(entranceX, surfaceRow + 8, cx, cy, priority);
+        carveChamber(cx, cy, 6.5, priority);
+        added++;
+      }
+    }
+
+    width = cols * CELL; height = rows * CELL;
+    canvas.width = width; canvas.height = height;
+    terrainCanvas.width = width; terrainCanvas.height = height;
+    fitCanvas();
+    terrainCtx.clearRect(0, 0, width, height);
+    for (var yy = 0; yy < rows; yy++) {
+      for (var xx = 0; xx < cols; xx++) paintCell(xx, yy);
+    }
+    return true;
+  }
+
+  /* ---------- relógio real ---------- */
+  var clockHour = 12, dayFactor = 1;   // 0 = noite fechada, 1 = dia claro
+  function updateClock() {
+    var now = new Date();
+    clockHour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    // elevação do sol: nasce ~6h, se põe ~18h, ciclo de 24h reais
+    var elev = Math.sin((clockHour - 6) / 12 * Math.PI);
+    dayFactor = Math.max(0, Math.min(1, elev * 1.6 + 0.12));
+    var hh = now.getHours(), mm = now.getMinutes();
+    elClock.textContent = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+  function isNight() { return dayFactor < 0.22; }
+  function colonyAgeText() {
+    var ms = Date.now() - foundedAt;
+    var min = Math.floor(ms / 60000);
+    if (min < 1) return 'colônia recém-fundada';
+    if (min < 60) return 'colônia há ' + min + ' min';
+    var h = Math.floor(min / 60);
+    if (h < 24) return 'colônia há ' + h + 'h' + (min % 60 ? ' ' + (min % 60) + 'min' : '');
+    var d = Math.floor(h / 24);
+    return 'colônia há ' + d + (d === 1 ? ' dia' : ' dias') + (h % 24 ? ' e ' + (h % 24) + 'h' : '');
+  }
+
+  function showToast(msg) {
+    elToast.textContent = msg;
+    elToast.classList.add('visible');
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(function () { elToast.classList.remove('visible'); }, 2600);
+  }
+  function milestone(key, msg) {
+    if (milestones[key]) return;
+    milestones[key] = true;
+    showToast(msg);
+    saveState();
+  }
+
+  /* ---------- areia ---------- */
+  var SAND_LAYERS = [
+    { stop: 0.00, r: 214, g: 168, b: 108 },
+    { stop: 0.22, r: 196, g: 144, b: 84 },
+    { stop: 0.45, r: 176, g: 112, b: 68 },
+    { stop: 0.68, r: 145, g: 92, b: 58 },
+    { stop: 0.86, r: 118, g: 76, b: 50 },
+    { stop: 1.00, r: 92, g: 60, b: 42 }
+  ];
+  function sandColor(gx, gy) {
+    var depth = Math.max(0, Math.min(1, (gy - surfaceRow) / Math.max(1, rows - surfaceRow)));
+    var d = Math.max(0, Math.min(1, depth + Math.sin(gx * 0.08 + gy * 0.03) * 0.04));
+    var c1 = SAND_LAYERS[0], c2 = SAND_LAYERS[SAND_LAYERS.length - 1], t = 0;
+    for (var i = 0; i < SAND_LAYERS.length - 1; i++) {
+      if (d >= SAND_LAYERS[i].stop && d <= SAND_LAYERS[i + 1].stop) {
+        c1 = SAND_LAYERS[i]; c2 = SAND_LAYERS[i + 1];
+        t = (d - c1.stop) / (c2.stop - c1.stop);
+        break;
+      }
+    }
+    var grain = (Math.random() - 0.5) * 24;
+    var r = Math.max(20, Math.min(255, c1.r + (c2.r - c1.r) * t + grain));
+    var g = Math.max(15, Math.min(255, c1.g + (c2.g - c1.g) * t + grain * 0.9));
+    var b = Math.max(10, Math.min(255, c1.b + (c2.b - c1.b) * t + grain * 0.7));
+    return 'rgb(' + (r | 0) + ',' + (g | 0) + ',' + (b | 0) + ')';
+  }
+
+  function idx(gx, gy) { return gy * cols + gx; }
+  function inBounds(gx, gy) { return gx >= 0 && gx < cols && gy >= 0 && gy < rows; }
+  function isSolid(gx, gy) {
+    if (gx < 1 || gx >= cols - 1 || gy >= rows - 1) return true;
+    if (gy < 0) return false;
+    return grid[idx(gx, gy)] !== AIR;
+  }
+  function isSand(gx, gy) { return inBounds(gx, gy) && grid[idx(gx, gy)] === SAND; }
+
+  /* buffer de terreno: só a célula que muda é redesenhada */
+  function paintCell(gx, gy) {
+    var i = idx(gx, gy);
+    if (grid[i] === AIR) {
+      if (gy >= surfaceRow) {
+        terrainCtx.fillStyle = rowBg[gy];
+        terrainCtx.fillRect(gx * CELL, gy * CELL, CELL, CELL);
+      } else {
+        terrainCtx.clearRect(gx * CELL, gy * CELL, CELL, CELL);
+      }
+    } else {
+      terrainCtx.fillStyle = colorGrid[i];
+      terrainCtx.fillRect(gx * CELL, gy * CELL, CELL, CELL);
+    }
+  }
+  function setCell(gx, gy, type, color) {
+    if (!inBounds(gx, gy)) return;
+    var i = idx(gx, gy);
+    grid[i] = type;
+    colorGrid[i] = color || null;
+    paintCell(gx, gy);
+  }
+  function digCell(gx, gy) {
+    if (!isSand(gx, gy)) return null;
+    var color = colorGrid[idx(gx, gy)];
+    setCell(gx, gy, AIR, null);
+    // remove grãos isolados flutuando
+    var nb = [[gx - 1, gy], [gx + 1, gy], [gx, gy - 1], [gx, gy + 1]];
+    for (var k = 0; k < 4; k++) {
+      var nx = nb[k][0], ny = nb[k][1];
+      if (isSand(nx, ny) && !isSolid(nx - 1, ny) && !isSolid(nx + 1, ny) &&
+          !isSolid(nx, ny - 1) && !isSolid(nx, ny + 1)) {
+        setCell(nx, ny, AIR, null);
+      }
+    }
+    return color;
+  }
+
+  /* ---------- blueprint orgânico do ninho ---------- */
+  function carveTunnel(cx, cy, radius, weight) {
+    for (var dy = -radius; dy <= radius; dy++) {
+      for (var dx = -radius; dx <= radius; dx++) {
+        if (dx * dx + dy * dy <= radius * radius) {
+          var gx = Math.round(cx + dx), gy = Math.round(cy + dy);
+          if (inBounds(gx, gy) && gy >= surfaceRow) {
+            var i = idx(gx, gy);
+            if (weight > digBlueprint[i]) digBlueprint[i] = weight;
+          }
+        }
+      }
+    }
+  }
+  function carveChamber(cx, cy, radius, weight) {
+    var ry = radius * 0.65;
+    for (var dy = -Math.ceil(ry); dy <= Math.ceil(radius * 0.5); dy++) {
+      for (var dx = -Math.ceil(radius); dx <= Math.ceil(radius); dx++) {
+        if ((dx * dx) / (radius * radius) + (dy * dy) / (ry * ry) <= 1) {
+          var gx = Math.round(cx + dx), gy = Math.round(cy + dy);
+          if (inBounds(gx, gy) && gy >= surfaceRow + 2) {
+            var i = idx(gx, gy);
+            if (weight > digBlueprint[i]) digBlueprint[i] = weight;
+          }
+        }
+      }
+    }
+  }
+  function connectPoints(x1, y1, x2, y2, weight) {
+    var steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) * 1.5;
+    for (var s = 0; s <= steps; s++) {
+      var t = steps === 0 ? 0 : s / steps;
+      var wobble = Math.sin(t * Math.PI * 3) * 2.2;
+      carveTunnel(x1 + (x2 - x1) * t + wobble, y1 + (y2 - y1) * t, 1.8, weight);
+    }
+  }
+  function generateBlueprint() {
+    digBlueprint.fill(0);
+    chambers = [];
+    var centerX = Math.floor(cols / 2);
+    var curX = centerX, curY = surfaceRow;
+    var royalY = Math.min(rows - 16, surfaceRow + Math.floor((rows - surfaceRow) * 0.34));
+    while (curY < royalY) {
+      curY++;
+      if (Math.random() < 0.35) curX += (Math.random() < 0.5 ? -1 : 1);
+      curX = Math.max(12, Math.min(cols - 12, curX));
+      carveTunnel(curX, curY, 2, 1.0);
+    }
+    var wide = cols > 180;
+    var royal = { x: curX, y: royalY, r: wide ? 7.5 : 6.5, type: 'royal' };
+    chambers.push(royal);
+    carveChamber(royal.x, royal.y, royal.r, 1.0);
+
+    var side = Math.random() < 0.5 ? -1 : 1;
+    var foodX = Math.max(14, Math.min(cols - 14, centerX + side * Math.floor(cols * 0.24)));
+    var foodY = surfaceRow + Math.floor((rows - surfaceRow) * 0.22);
+    chambers.push({ x: foodX, y: foodY, r: wide ? 6.5 : 5.5, type: 'food' });
+    connectPoints(centerX, surfaceRow + 6, foodX, foodY, 0.92);
+    carveChamber(foodX, foodY, wide ? 6.5 : 5.5, 0.95);
+
+    var food2X = Math.max(14, Math.min(cols - 14, centerX - side * Math.floor(cols * 0.26)));
+    var food2Y = surfaceRow + Math.floor((rows - surfaceRow) * 0.28);
+    chambers.push({ x: food2X, y: food2Y, r: 5.0, type: 'food' });
+    connectPoints(centerX, surfaceRow + 9, food2X, food2Y, 0.85);
+    carveChamber(food2X, food2Y, 5.0, 0.88);
+
+    // câmaras profundas: desbloqueiam conforme a colônia cresce.
+    // No PC a terra é larga, então são mais câmaras, espalhadas pela
+    // largura inteira em várias profundidades, para o ninho ocupar o monitor.
+    var deepCount = wide ? 10 : 5;
+    var wideSpots = [0.16, 0.5, 0.84, 0.32, 0.68, 0.12, 0.88, 0.4, 0.6, 0.5];
+    for (var i = 0; i < deepCount; i++) {
+      var depthFrac = wide
+        ? 0.42 + (Math.floor(i / 3) / 3) * 0.46 + (i % 3) * 0.035
+        : 0.46 + (i / 5) * 0.44;
+      var cy = Math.min(rows - 10, surfaceRow + Math.floor((rows - surfaceRow) * depthFrac));
+      var cx = wide
+        ? Math.floor(16 + (wideSpots[i] + (Math.random() - 0.5) * 0.07) * (cols - 32))
+        : Math.floor(14 + ((i % 2 === 0 ? 0.25 : 0.75) + (Math.random() - 0.5) * 0.25) * (cols - 28));
+      var priority = Math.max(0.25, 0.82 - i * (wide ? 0.065 : 0.12));
+      var chamberR = wide ? 6.5 : 5.5;
+      chambers.push({ x: cx, y: cy, r: chamberR, type: i % 2 === 0 ? 'nursery' : 'food' });
+      var parent = chambers[Math.max(0, chambers.length - 2)];
+      connectPoints(parent.x, parent.y, cx, cy, priority);
+      carveChamber(cx, cy, chamberR, priority);
+    }
+  }
+
+  /* ---------- fundação ---------- */
+  function initSimulation() {
+    // colônia nova: apaga o progresso anterior antes de fundar
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+    var rect = stage.getBoundingClientRect();
+    /* Celular em pé: formigueiro vertical, como sempre foi.
+       PC / tela larga em paisagem: a terra acompanha o monitor —
+       grade larga na proporção da janela, com teto de células para
+       manter a leveza (BFS, feromônios e salvamento proporcionais). */
+    var wideScreen = rect.width >= 900 && rect.height >= 520 &&
+                     rect.width > rect.height * 1.15;
+    if (wideScreen) {
+      var aspect = rect.width / rect.height;
+      rows = Math.max(130, Math.min(190, Math.round(Math.sqrt(56000 / aspect))));
+      cols = Math.max(200, Math.min(430, Math.round(rows * aspect)));
+    } else {
+      cols = Math.max(80, Math.min(110, Math.floor(Math.min(rect.width, 520) / CELL)));
+      rows = Math.max(150, Math.min(200, Math.floor(rect.height / CELL)));
+    }
+    surfaceRow = Math.floor(rows * 0.18);
+    width = cols * CELL;
+    height = rows * CELL;
+    canvas.width = width;
+    canvas.height = height;
+    terrainCanvas.width = width;
+    terrainCanvas.height = height;
+    fitCanvas();
+
+    var total = cols * rows;
+    grid = new Uint8Array(total);
+    colorGrid = new Array(total);
+    homePheromone = new Float32Array(total);
+    foodPheromone = new Float32Array(total);
+    digBlueprint = new Float32Array(total);
+    distEntrance = distRoyal = distFood = distDig = null;
+    lastFieldFrame = -9999;
+
+    rowBg = [];
+    for (var y = 0; y < rows; y++) {
+      var d = Math.max(0, Math.min(1, (y - surfaceRow) / Math.max(1, rows - surfaceRow)));
+      rowBg[y] = 'rgb(' + Math.round(28 - d * 15) + ',' + Math.round(22 - d * 12) + ',' + Math.round(19 - d * 11) + ')';
+    }
+
+    terrainCtx.clearRect(0, 0, width, height);
+    for (var yy = 0; yy < rows; yy++) {
+      for (var xx = 0; xx < cols; xx++) {
+        var i = idx(xx, yy);
+        if (xx === 0 || xx === cols - 1 || yy === rows - 1) {
+          grid[i] = WALL; colorGrid[i] = '#1c1917';
+        } else if (yy < surfaceRow) {
+          grid[i] = AIR; colorGrid[i] = null;
+        } else if (yy > surfaceRow + 6 && Math.random() < 0.012) {
+          grid[i] = PEBBLE;
+          var shade = 75 + Math.floor(Math.random() * 45);
+          colorGrid[i] = 'rgb(' + shade + ',' + (shade - 4) + ',' + (shade - 8) + ')';
+        } else {
+          grid[i] = SAND; colorGrid[i] = sandColor(xx, yy);
+        }
+        paintCell(xx, yy);
+      }
+    }
+
+    grass = [];
+    for (var gx2 = 3; gx2 < cols - 3; gx2++) {
+      if (Math.abs(gx2 - cols / 2) < 5) continue;
+      if (Math.random() < 0.55) {
+        grass.push({ x: gx2 * CELL + Math.random() * 3, h: 5 + Math.random() * 8, lean: (Math.random() - 0.5) * 5 });
+      }
+    }
+
+    generateBlueprint();
+    ants = []; foods = []; broods = []; particles = [];
+    milestones = {};
+    foundedAt = Date.now();
+    frameCount = 0;
+    surfaceFoodTimer = 0;
+    lastFoodToastAt = 0;
+
+    // A PRIMEIRA E ÚNICA FORMIGA: a rainha, sozinha, do zero.
+    var entranceX = Math.floor(cols / 2);
+    spawnAnt('queen', entranceX - 7, surfaceRow - 1);
+    // um pouco de comida na superfície para as futuras operárias acharem
+    dropFoodCluster(entranceX + 13, surfaceRow - 2, 8, 'seed');
+    dropFoodCluster(entranceX - 15, surfaceRow - 2, 6, 'berry');
+
+    updateClock();
+    updateHUD();
+    saveState();   // já nasce salva: sair e voltar continua esta colônia
+    showToast('A rainha chegou sozinha. Ela vai fundar o formigueiro do zero.');
+  }
+
+  function fitCanvas() {
+    var rect = stage.getBoundingClientRect();
+    stageW = rect.width; stageH = rect.height;
+    var scale = Math.min(rect.width / width, rect.height / height);
+    baseW = Math.floor(width * scale); baseH = Math.floor(height * scale);
+    baseLeft = Math.floor((rect.width - baseW) / 2);
+    baseTop = Math.floor((rect.height - baseH) / 2);
+    canvas.style.width = baseW + 'px';
+    canvas.style.height = baseH + 'px';
+    canvas.style.left = baseLeft + 'px';
+    canvas.style.top = baseTop + 'px';
+    clampPan();
+    applyView();
+  }
+  function clampPan() {
+    if (viewZoom <= 1) { panX = 0; panY = 0; return; }
+    var minX = Math.min(0, stageW - baseLeft - baseW * viewZoom);
+    var maxX = Math.max(0, -baseLeft);
+    var minY = Math.min(0, stageH - baseTop - baseH * viewZoom);
+    var maxY = Math.max(0, -baseTop);
+    panX = Math.max(minX, Math.min(maxX, panX));
+    panY = Math.max(minY, Math.min(maxY, panY));
+  }
+  function applyView() {
+    canvas.style.transform =
+      'translate(' + panX + 'px,' + panY + 'px) scale(' + viewZoom + ')';
+    document.body.classList.toggle('zoomed', viewZoom > 1.01);
+  }
+  function resetView() { viewZoom = 1; panX = 0; panY = 0; applyView(); }
+  function zoomAt(stageX, stageY, factor) {
+    var next = Math.max(1, Math.min(4, viewZoom * factor));
+    if (next === viewZoom) return;
+    // o ponto do formigueiro sob o cursor continua sob o cursor
+    var localX = (stageX - baseLeft - panX) / viewZoom;
+    var localY = (stageY - baseTop - panY) / viewZoom;
+    viewZoom = next;
+    panX = stageX - baseLeft - localX * viewZoom;
+    panY = stageY - baseTop - localY * viewZoom;
+    clampPan();
+    applyView();
+  }
+  window.addEventListener('resize', fitCanvas);
+  document.addEventListener('fullscreenchange', function () { setTimeout(fitCanvas, 60); });
+
+  /* paleta individual: cada formiga tem um tom próprio; recém-nascidas
+     são claras (calosas) e escurecem nos primeiros minutos de vida */
+  function antPalette(caste, tint, pale) {
+    var base = caste === 'queen' ? [122, 32, 44] :
+               caste === 'soldier' ? [138, 58, 24] : [156, 84, 32];
+    var dark = caste === 'queen' ? [66, 14, 28] :
+               caste === 'soldier' ? [74, 32, 14] : [96, 48, 18];
+    function tone(c, f) {
+      var r = c[0] * f + tint, g = c[1] * f + tint * 0.6, b = c[2] * f;
+      if (pale > 0) { // mistura com o tom claro de recém-nascida
+        r += (226 - r) * pale; g += (196 - g) * pale; b += (150 - b) * pale;
+      }
+      return 'rgb(' + Math.round(Math.max(0, Math.min(255, r))) + ',' +
+             Math.round(Math.max(0, Math.min(255, g))) + ',' +
+             Math.round(Math.max(0, Math.min(255, b))) + ')';
+    }
+    return {
+      body: tone(base, 1), head: tone(base, 0.92), thorax: tone(base, 1.08),
+      gaster: tone(dark, 1), band: tone(dark, 0.62),
+      leg: tone(dark, 0.55), eye: 'rgb(24,12,8)'
+    };
+  }
+
+  function spawnAnt(caste, gx, gy) {
+    var tint = (Math.random() - 0.5) * 34;
+    var ant = {
+      caste: caste,
+      tint: tint,
+      x: Math.max(2, Math.min(cols - 3, gx)),
+      y: Math.max(2, Math.min(rows - 3, gy)),
+      vx: (Math.random() < 0.5 ? -1 : 1) * 0.2,
+      vy: 0,
+      angle: Math.random() * Math.PI * 2,   // direção do corpo (suavizada)
+      legPhase: Math.random() * 10,
+      bobPhase: Math.random() * 10,
+      antennaPhase: Math.random() * 10,
+      carrying: null,
+      energy: 100,
+      digCooldown: 0,
+      layCooldown: 200,
+      settled: false,
+      /* individualidade */
+      size: caste === 'queen' ? 1 : 0.9 + Math.random() * 0.22,
+      speedFactor: 0.85 + Math.random() * 0.35,
+      boldness: Math.random(),        // coragem para sair à superfície
+      diligence: Math.random(),       // tendência a escavar / cuidar
+      wander: Math.random() * 100,    // ruído suave de direção
+      bornFrame: frameCount,
+      palette: antPalette(caste, tint, 0),
+      palettePale: antPalette(caste, tint, 0.72),
+      paletteMid: antPalette(caste, tint, 0.36),
+      /* micro-comportamentos */
+      pauseTimer: 0,                  // parada farejando o ar
+      pauseCooldown: 200 + Math.random() * 500,
+      grooming: false,                // se limpando com as patas da frente
+      resting: false,                 // dormindo / descansando no ninho
+      carryTimer: 0,                  // tempo com a mesma carga (anti-travamento)
+      digAnim: 0,                     // animação de escavar (cabeça raspando)
+      feedAnim: 0,                    // trofalaxia: alimentando outra
+      patrolX: 0,                     // soldado: ponto de patrulha atual
+      stuckTimer: 0, lastX: gx, lastY: gy
+    };
+    ants.push(ant);
+    if (caste === 'queen') queenRef = ant;
+    return ant;
+  }
+
+  function spawnParticles(x, y, color, n, spread) {
+    for (var i = 0; i < n; i++) {
+      if (particles.length > 140) return;
+      particles.push({
+        x: x + (Math.random() - 0.5) * 0.8,
+        y: y + (Math.random() - 0.5) * 0.8,
+        vx: (Math.random() - 0.5) * spread,
+        vy: -Math.random() * 0.22,
+        life: 22 + Math.random() * 22,
+        color: color,
+        size: 0.7 + Math.random() * 1.1
+      });
+    }
+  }
+  function updateParticles() {
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.vy = Math.min(0.55, p.vy + 0.045);
+      p.x += p.vx; p.y += p.vy;
+      if (--p.life <= 0 || isSolid(Math.round(p.x), Math.round(p.y + 0.3))) {
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  var FOOD_COLORS = {
+    seed: ['#e8c96a', '#d9b44a', '#f2dc8f'],
+    berry: ['#c73e5a', '#a92c48', '#d9546e'],
+    nectar: ['#e8a33d', '#d98a26', '#f2bc66'],
+    crumb: ['#c98a4b', '#b5763a', '#ddab6e'],
+    folha: ['#4e9a3d', '#3e8432', '#63b34e']
+  };
+  var FOOD_NAMES = {
+    seed: 'sementes', berry: 'uma frutinha', nectar: 'gotas de néctar',
+    crumb: 'migalhas', folha: 'um pedaço de folha'
+  };
+  function makeFood(x, y, type, stored) {
+    var colors = FOOD_COLORS[type] || FOOD_COLORS.seed;
+    return {
+      x: x, y: y, vy: 0, type: type,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      stored: !!stored,
+      size: 0.85 + Math.random() * 0.5,
+      rot: Math.random() * Math.PI * 2,
+      phase: Math.random() * 10
+    };
+  }
+  function dropFoodCluster(gx, gy, count, type) {
+    for (var i = 0; i < count; i++) {
+      if (foods.length > 170) return;
+      foods.push(makeFood(
+        Math.max(2, Math.min(cols - 3, gx + (Math.random() - 0.5) * 4)),
+        Math.max(2, Math.min(rows - 3, gy + (Math.random() - 0.5) * 2)),
+        type, false));
+    }
+  }
+
+  /* A comida cai sozinha, esporadicamente, conforme a necessidade:
+     estoque baixo diante da população e da cria -> cai mais e maior;
+     celeiro cheio -> quase nada. De noite cai bem menos. */
+  function maybeDropFoodFromSky() {
+    var stored = 0, unstored = 0, i;
+    for (i = 0; i < foods.length; i++) {
+      if (foods[i].stored) stored++; else unstored++;
+    }
+    if (unstored > 22 || foods.length > 160) return;   // superfície já tem bastante
+    var queenHungry = queenRef && queenRef.settled && queenRef.energy < 62;
+    var need = 3 + ants.length * 0.3 + broods.length * 0.6 + (queenHungry ? 6 : 0);
+    var deficit = need - (stored + unstored * 0.8);
+    var chance, count;
+    if (ants.length <= 1) {
+      chance = 0.04; count = 3;                        // rainha sozinha: quase nada
+    } else if (deficit > 7) {
+      chance = 0.8; count = Math.min(9, 6 + Math.floor(deficit / 4));
+    } else if (deficit > 2) {
+      chance = 0.5; count = 4 + Math.floor(Math.random() * 3);
+    } else if (deficit > -5) {
+      chance = 0.18; count = 3 + Math.floor(Math.random() * 2);
+    } else {
+      chance = 0.04; count = 3;                        // celeiro cheio: raridade
+    }
+    if (isNight()) { chance *= 0.22; count = Math.max(2, count - 2); }
+    if (Math.random() > chance) return;
+
+    var types = ['seed', 'berry', 'folha', 'crumb', 'nectar', 'seed', 'folha'];
+    var type = types[Math.floor(Math.random() * types.length)];
+    var entranceX = Math.floor(cols / 2);
+    var gx = entranceX;
+    for (i = 0; i < 8 && Math.abs(gx - entranceX) < 9; i++) {
+      gx = 7 + Math.floor(Math.random() * (cols - 14));
+    }
+    // cai do céu, balançando, até pousar na superfície
+    for (i = 0; i < count; i++) {
+      var f = makeFood(
+        Math.max(2, Math.min(cols - 3, gx + (Math.random() - 0.5) * 5)),
+        1.5 + Math.random() * 3, type, false);
+      f.vy = 0.15 + Math.random() * 0.2;
+      foods.push(f);
+    }
+    var now = Date.now();
+    if (ants.length > 2 && now - lastFoodToastAt > 70000 && Math.random() < 0.6) {
+      lastFoodToastAt = now;
+      showToast(deficit > 2
+        ? 'Caiu ' + FOOD_NAMES[type] + ' na superfície. A colônia precisava.'
+        : 'Caiu ' + FOOD_NAMES[type] + ' na superfície.');
+    }
+  }
+
+  function depositSandOnSurface(nearX, grainColor) {
+    var entranceX = Math.floor(cols / 2);
+    var side = nearX < entranceX ? -1 : 1;
+    var dumpX = Math.max(2, Math.min(cols - 3, entranceX + side * (9 + Math.floor(Math.random() * 16))));
+    var landY = surfaceRow;
+    for (var y = 2; y < rows; y++) {
+      if (isSolid(dumpX, y)) { landY = y - 1; break; }
+    }
+    for (var slide = 0; slide < 6; slide++) {
+      var leftOpen = dumpX > 2 && Math.abs(dumpX - 1 - entranceX) > 6 && !isSolid(dumpX - 1, landY + 1);
+      var rightOpen = dumpX < cols - 3 && Math.abs(dumpX + 1 - entranceX) > 6 && !isSolid(dumpX + 1, landY + 1);
+      if (leftOpen && (!rightOpen || Math.random() < 0.5)) { dumpX--; landY++; }
+      else if (rightOpen) { dumpX++; landY++; }
+      else break;
+    }
+    if (landY >= 4 && !isSolid(dumpX, landY)) {
+      setCell(dumpX, landY, SAND, grainColor || sandColor(dumpX, surfaceRow));
+    }
+  }
+
+  function hasSupport(x, y) {
+    var gx = Math.round(x), gy = Math.round(y);
+    if (gy >= surfaceRow - 1 && gy <= surfaceRow + 1) return true;
+    for (var dy = -1; dy <= 1; dy++) {
+      for (var dx = -1; dx <= 1; dx++) {
+        if ((dx || dy) && isSolid(gx + dx, gy + dy)) return true;
+      }
+    }
+    return false;
+  }
+
+  /* ---------- comida e cria ---------- */
+  function updateFoods() {
+    for (var i = 0; i < foods.length; i++) {
+      var f = foods[i];
+      if (!isSolid(Math.round(f.x), Math.round(f.y + 0.4))) {
+        // folha plana e frutinha caem devagar, balançando; semente cai rápido
+        var terminal = f.type === 'folha' ? 0.34 : (f.type === 'berry' ? 0.62 : 1.05);
+        f.vy = Math.min(terminal, f.vy + 0.07);
+        f.y += f.vy;
+        if (f.y < surfaceRow) {
+          f.x += Math.sin(frameCount * 0.045 + f.phase) * (f.type === 'folha' ? 0.09 : 0.035);
+          f.rot += f.type === 'folha' ? 0.03 : 0.008;
+          f.x = Math.max(2, Math.min(cols - 3, f.x));
+        }
+      } else {
+        f.vy = 0;
+        if (f.y > surfaceRow + 4) f.stored = true;
+      }
+    }
+  }
+
+  function updateBrood() {
+    var workers = 0, soldiers = 0, i;
+    for (i = 0; i < ants.length; i++) {
+      if (ants[i].caste === 'worker') workers++;
+      else if (ants[i].caste === 'soldier') soldiers++;
+    }
+    for (i = broods.length - 1; i >= 0; i--) {
+      var b = broods[i];
+      if (!isSolid(Math.round(b.x), Math.round(b.y + 0.4))) b.y += 0.3;
+      // cria mais rápida que a natureza: ~2 min de ovo a adulta bem alimentada
+      if (b.fed > 0.2) { b.progress += 0.02; b.fed = Math.max(0, b.fed - 0.00025); }
+      else b.progress += 0.008;
+      b.stage = b.progress < 35 ? 'egg' : (b.progress < 72 ? 'larva' : 'pupa');
+      if (b.progress >= 100) {
+        var soldier = workers >= 16 && soldiers < Math.floor(workers / 5) && Math.random() < 0.35;
+        spawnAnt(soldier ? 'soldier' : 'worker', b.x, b.y - 0.5);
+        broods.splice(i, 1);
+        if (ants.length === 2) milestone('first-worker', 'Nasceu a primeira operária! A colônia começou.');
+        else if (soldier) milestone('first-soldier', 'Nasceu o primeiro soldado, para guardar a entrada.');
+        else if (ants.length === 11) milestone('ten', 'Dez operárias: o formigueiro está crescendo.');
+        else if (ants.length === 31) milestone('thirty', 'Trinta formigas — novas câmaras profundas a caminho.');
+      }
+    }
+  }
+
+  function updatePheromones() {
+    for (var i = 0; i < homePheromone.length; i++) {
+      homePheromone[i] *= 0.975;
+      foodPheromone[i] *= 0.97;
+    }
+  }
+
+  /* ---------- movimento ----------
+     Direção com inércia e ruído suave (nada de tremida aleatória),
+     corpo que vira aos poucos e se alinha à superfície onde está
+     (chão, parede ou teto do túnel), patas no ritmo do passo real. */
+  function clampSpeed(ant, max) {
+    var s = Math.hypot(ant.vx, ant.vy);
+    if (s > max) { ant.vx = ant.vx / s * max; ant.vy = ant.vy / s * max; }
+  }
+  function antTopSpeed(ant, base) {
+    var v = base * ant.speedFactor;
+    if (ant.carrying) v *= ant.carrying.type === 'sand' ? 0.82 : 0.9; // carga pesa
+    return v;
+  }
+  /* desvio de obstáculo: se há areia logo à frente, contorna pela
+     tangente mais aberta em vez de ficar empurrando a parede */
+  function avoidWalls(ant, desX, desY) {
+    var len = Math.hypot(desX, desY);
+    if (len < 0.01) return [desX, desY];
+    var ux = desX / len, uy = desY / len;
+    var blocked = isSolid(Math.round(ant.x + ux * 1.7), Math.round(ant.y + uy * 1.7)) ||
+                  isSolid(Math.round(ant.x + ux * 2.7), Math.round(ant.y + uy * 2.7));
+    if (!blocked || ant.y < surfaceRow - 0.5) return [desX, desY];
+    // duas tangentes; escolhe a que tem caminho aberto e não volta para trás
+    var best = null, bestScore = -Infinity;
+    for (var s = -1; s <= 1; s += 2) {
+      var tx2 = -uy * s, ty2 = ux * s;
+      var score = 0;
+      if (!isSolid(Math.round(ant.x + tx2 * 1.7), Math.round(ant.y + ty2 * 1.7))) score += 2;
+      if (!isSolid(Math.round(ant.x + tx2 * 2.9), Math.round(ant.y + ty2 * 2.9))) score += 1.4;
+      if (!isSolid(Math.round(ant.x + (tx2 + ux) * 1.6), Math.round(ant.y + (ty2 + uy) * 1.6))) score += 1;
+      score += Math.sin(ant.wander * 3.1) * 0.15 * s;   // desempate com personalidade
+      if (score > bestScore) { bestScore = score; best = [tx2, ty2]; }
+    }
+    if (!best || bestScore <= 0) return [desX, desY];
+    // mistura: continua querendo ir ao alvo, mas desliza ao longo da parede
+    var mixX = ux * 0.35 + best[0] * 0.95;
+    var mixY = uy * 0.35 + best[1] * 0.95;
+    var mLen = Math.hypot(mixX, mixY) || 1;
+    return [mixX / mLen * len, mixY / mLen * len];
+  }
+  function steerToward(ant, tx, ty, baseSpeed) {
+    var maxSpeed = antTopSpeed(ant, baseSpeed);
+    var dx = tx - ant.x, dy = ty - ant.y;
+    var dist = Math.hypot(dx, dy) || 1;
+    // perto do alvo, desacelera em vez de passar direto e voltar
+    var want = maxSpeed * Math.min(1, 0.4 + dist / 7);
+    // desvio orgânico: a formiga fareja em zigue-zague suave, não em linha reta;
+    // o zigue-zague some ao chegar perto, para pousar no alvo
+    ant.wander += 0.055 + ant.boldness * 0.03;
+    var sway = (Math.sin(ant.wander) * 0.27 + Math.sin(ant.wander * 2.7) * 0.1) *
+               Math.min(1, dist / 6);
+    var ca = Math.cos(sway), sa = Math.sin(sway);
+    var ux = dx / dist, uy = dy / dist;
+    var des = avoidWalls(ant, (ux * ca - uy * sa) * want, (ux * sa + uy * ca) * want);
+    ant.vx += (des[0] - ant.vx) * 0.17;   // aceleração gradual, mas firme
+    ant.vy += (des[1] - ant.vy) * 0.17;
+    clampSpeed(ant, maxSpeed);
+  }
+  function steerUpward(ant, entranceX) {
+    if (ant.y > surfaceRow + 0.5 && distEntrance) {
+      gradientSteer(ant, distEntrance, entranceX, surfaceRow - 1, 0.46);
+      return;
+    }
+    steerToward(ant, entranceX, surfaceRow - 1, 0.46);
+  }
+
+  /* BFS pelos espaços abertos a partir de um alvo (ou de várias fontes) */
+  function bfsField(sources) {
+    var total = cols * rows;
+    var dist = new Int32Array(total);
+    dist.fill(-1);
+    var queue = new Int32Array(total);
+    var head = 0, tail = 0;
+    for (var s = 0; s < sources.length; s++) {
+      var si = sources[s];
+      if (si >= 0 && dist[si] < 0 && grid[si] === AIR) {
+        dist[si] = 0; queue[tail++] = si;
+      }
+    }
+    while (head < tail) {
+      var cur = queue[head++];
+      var cx = cur % cols, cy = (cur / cols) | 0;
+      var nd = dist[cur] + 1;
+      if (cx > 1 && grid[cur - 1] === AIR && dist[cur - 1] < 0) { dist[cur - 1] = nd; queue[tail++] = cur - 1; }
+      if (cx < cols - 2 && grid[cur + 1] === AIR && dist[cur + 1] < 0) { dist[cur + 1] = nd; queue[tail++] = cur + 1; }
+      if (cy > 0 && grid[cur - cols] === AIR && dist[cur - cols] < 0) { dist[cur - cols] = nd; queue[tail++] = cur - cols; }
+      if (cy < rows - 2 && grid[cur + cols] === AIR && dist[cur + cols] < 0) { dist[cur + cols] = nd; queue[tail++] = cur + cols; }
+    }
+    return dist;
+  }
+  function nearestAirCell(gx, gy) {
+    gx = Math.round(gx); gy = Math.round(gy);
+    for (var r = 0; r <= 7; r++) {
+      for (var dy = -r; dy <= r; dy++) {
+        for (var dx = -r; dx <= r; dx++) {
+          var x = gx + dx, y = gy + dy;
+          if (inBounds(x, y) && grid[idx(x, y)] === AIR) return idx(x, y);
+        }
+      }
+    }
+    return -1;
+  }
+  function recomputeFields(allowedDigWeight) {
+    var entranceX = Math.floor(cols / 2);
+    var royal = chambers[0] || { x: entranceX, y: surfaceRow + 22 };
+    distEntrance = bfsField([nearestAirCell(entranceX, surfaceRow + 1)]);
+    distRoyal = bfsField([nearestAirCell(royal.x, royal.y)]);
+    var foodChamber = bestFoodChamber(royal);
+    distFood = bfsField([nearestAirCell(foodChamber.x, foodChamber.y)]);
+    // frente de escavação: ar encostado em areia do blueprint liberada
+    var sources = [];
+    for (var y = surfaceRow + 7; y < rows - 1; y++) {
+      for (var x = 1; x < cols - 1; x++) {
+        var i = idx(x, y);
+        if (grid[i] !== AIR) continue;
+        if ((isSand(x + 1, y) && digBlueprint[idx(x + 1, y)] >= allowedDigWeight) ||
+            (isSand(x - 1, y) && digBlueprint[idx(x - 1, y)] >= allowedDigWeight) ||
+            (isSand(x, y + 1) && digBlueprint[idx(x, y + 1)] >= allowedDigWeight) ||
+            (isSand(x, y - 1) && digBlueprint[idx(x, y - 1)] >= allowedDigWeight)) {
+          sources.push(i);
+        }
+      }
+    }
+    distDig = sources.length ? bfsField(sources) : null;
+    lastFieldFrame = frameCount;
+  }
+  /* segue o gradiente do campo pelos túneis, com faixa própria de
+     ida/volta e um balanço farejante para não parecer trilho */
+  function gradientSteer(ant, field, tx, ty, baseSpeed) {
+    var gx = Math.round(ant.x), gy = Math.round(ant.y);
+    var d0 = inBounds(gx, gy) ? field[idx(gx, gy)] : -1;
+    if (d0 < 0) { steerToward(ant, tx, ty, baseSpeed); return; }
+    if (d0 <= 2) { steerToward(ant, tx, ty, baseSpeed); return; }
+    var bestX = gx, bestY = gy, bestD = d0;
+    for (var dy = -2; dy <= 2; dy++) {
+      for (var dx = -2; dx <= 2; dx++) {
+        var nx = gx + dx, ny = gy + dy;
+        if (!inBounds(nx, ny)) continue;
+        var d = field[idx(nx, ny)];
+        if (d < 0 || d >= bestD) continue;
+        /* o caminho até a célula vizinha precisa estar aberto:
+           sem isso a formiga tentaria atravessar a parede em direção
+           a um túnel do outro lado e ficaria empurrando a areia */
+        var clear = true;
+        for (var t = 0.34; t < 1; t += 0.33) {
+          var sx = Math.round(ant.x + dx * t), sy = Math.round(ant.y + dy * t);
+          if (isSolid(sx, sy)) { clear = false; break; }
+        }
+        if (!clear) continue;
+        bestD = d; bestX = nx; bestY = ny;
+      }
+    }
+    var maxSpeed = antTopSpeed(ant, baseSpeed);
+    var vx = bestX - ant.x, vy = bestY - ant.y;
+    var len = Math.hypot(vx, vy) || 1;
+    vx /= len; vy /= len;
+    ant.wander += 0.06;
+    /* faixa de tráfego: quem sobe encosta de um lado do túnel, quem
+       desce do outro — assim não travam de frente umas com as outras */
+    var lane = 0.3 + (ant.boldness - 0.5) * 0.16 + Math.sin(ant.wander) * 0.07;
+    var desX = (vx - vy * lane) * maxSpeed;
+    var desY = (vy + vx * lane) * maxSpeed;
+    ant.vx += (desX - ant.vx) * 0.28;
+    ant.vy += (desY - ant.vy) * 0.28;
+    clampSpeed(ant, maxSpeed);
+  }
+  function angleLerpTurn(current, target, maxTurn) {
+    var d = target - current;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    if (d > maxTurn) d = maxTurn;
+    else if (d < -maxTurn) d = -maxTurn;
+    return current + d;
+  }
+  /* direção que o corpo deve apontar: tangente à superfície de apoio,
+     escolhida no sentido do deslocamento (formiga na parede fica vertical,
+     no teto fica de cabeça para baixo, na rampa inclina com a rampa) */
+  function bodyTargetAngle(ant, speed) {
+    var gx = Math.round(ant.x), gy = Math.round(ant.y);
+    var below = isSolid(gx, gy + 1), above = isSolid(gx, gy - 1);
+    var left = isSolid(gx - 1, gy), right = isSolid(gx + 1, gy);
+    var heading = Math.atan2(ant.vy, ant.vx);
+    if (below && !above) {
+      // chão ou rampa: inclina conforme os vizinhos de baixo
+      var bl = isSolid(gx - 1, gy + 1) ? 1 : 0;
+      var br = isSolid(gx + 1, gy + 1) ? 1 : 0;
+      var slope = (bl - br) * 0.5;
+      return ant.vx >= 0 ? slope : Math.PI - slope;
+    }
+    if (above && !below) return ant.vx >= 0 ? 0 : Math.PI; // teto do túnel
+    if ((left || right) && Math.abs(ant.vy) >= Math.abs(ant.vx) * 0.6) {
+      return ant.vy >= 0 ? Math.PI / 2 : -Math.PI / 2;      // parede
+    }
+    return heading;
+  }
+  function moveWithCollision(ant) {
+    var startX = ant.x, startY = ant.y;
+    if (ant.y >= surfaceRow - 1 && isSolid(Math.round(ant.x), Math.round(ant.y))) {
+      for (var up = 1; up <= 8; up++) {
+        if (!isSolid(Math.round(ant.x), Math.round(ant.y) - up)) { ant.y -= up; break; }
+      }
+    }
+    if (ant.y < surfaceRow - 0.5) {
+      if (!isSolid(Math.round(ant.x), Math.round(ant.y + 0.7))) {
+        ant.vy = Math.min(0.9, ant.vy + 0.14);
+      } else if (ant.vy > 0) ant.vy = 0;
+    } else if (!hasSupport(ant.x, ant.y)) {
+      ant.vy = Math.min(0.65, ant.vy + 0.08);
+    }
+    var nextX = ant.x + ant.vx, nextY = ant.y + ant.vy;
+    if (!isSolid(Math.round(nextX), Math.round(ant.y))) {
+      ant.x = nextX;
+    } else if (!isSolid(Math.round(nextX), Math.round(ant.y - 1))) {
+      ant.x = nextX; ant.y -= 0.5;               // sobe o degrau de areia
+    } else {
+      /* parede na frente: em vez de quicar, desliza ao longo dela
+         no sentido vertical que já queria ir (ou para cima, explorando) */
+      var slideY = ant.vy !== 0 ? Math.sign(ant.vy) : -1;
+      if (!isSolid(Math.round(ant.x), Math.round(ant.y + slideY * 0.6))) {
+        ant.y += slideY * Math.min(0.34, Math.abs(ant.vx) + 0.12);
+      }
+      ant.vx *= 0.62;
+    }
+    if (!isSolid(Math.round(ant.x), Math.round(nextY))) {
+      ant.y = nextY;
+    } else {
+      var slideX = ant.vx !== 0 ? Math.sign(ant.vx) : (Math.random() < 0.5 ? -1 : 1);
+      if (!isSolid(Math.round(ant.x + slideX * 0.6), Math.round(ant.y))) {
+        ant.x += slideX * Math.min(0.34, Math.abs(ant.vy) + 0.12);
+      }
+      ant.vy *= 0.62;
+    }
+    ant.x = Math.max(1.5, Math.min(cols - 2.5, ant.x));
+    ant.y = Math.max(2, Math.min(rows - 2.5, ant.y));
+
+    // passo real alimenta patas e balanço do corpo
+    var moved = Math.hypot(ant.x - startX, ant.y - startY);
+    ant.legPhase += moved * 2.6;
+    ant.bobPhase += moved * 2.6;
+    ant.antennaPhase += 0.14 + moved * 0.9;
+    var speed = Math.hypot(ant.vx, ant.vy);
+    if (speed > 0.035) {
+      var maxTurn = ant.caste === 'queen' ? 0.07 : 0.16;
+      ant.angle = angleLerpTurn(ant.angle, bodyTargetAngle(ant, speed), maxTurn);
+    }
+  }
+
+  function nearestUnstoredFood(x, y) {
+    var best = null, bestDist = Infinity;
+    for (var i = 0; i < foods.length; i++) {
+      var f = foods[i];
+      if (f.stored) continue;
+      var d = Math.hypot(f.x - x, f.y - y);
+      if (d < bestDist) { bestDist = d; best = f; }
+    }
+    return best;
+  }
+  function bestFoodChamber(fallback) {
+    for (var i = 0; i < chambers.length; i++) {
+      var c = chambers[i];
+      if (c.type === 'food' && !isSand(Math.round(c.x), Math.round(c.y))) return c;
+    }
+    return fallback;
+  }
+  function adjacentBlueprintSand(gx, gy, minWeight) {
+    var best = null, bestWeight = minWeight;
+    for (var dy = -2; dy <= 2; dy++) {
+      for (var dx = -2; dx <= 2; dx++) {
+        var nx = gx + dx, ny = gy + dy;
+        if (isSand(nx, ny)) {
+          var w = digBlueprint[idx(nx, ny)];
+          if (w >= bestWeight) { bestWeight = w; best = { x: nx, y: ny }; }
+        }
+      }
+    }
+    return best;
+  }
+  function explore(ant, entranceX, minWeight) {
+    if (ant.y < surfaceRow) { steerToward(ant, entranceX, surfaceRow + 4, 0.4); return; }
+    var gx = Math.round(ant.x), gy = Math.round(ant.y);
+    var pullX = 0, pullY = 0;
+    for (var dy = -5; dy <= 5; dy += 2) {
+      for (var dx = -5; dx <= 5; dx += 2) {
+        var nx = gx + dx, ny = gy + dy;
+        if (isSand(nx, ny)) {
+          var w = digBlueprint[idx(nx, ny)];
+          if (w >= minWeight) { pullX += dx * w; pullY += dy * w; }
+        }
+      }
+    }
+    if (pullX !== 0 || pullY !== 0) {
+      var len = Math.hypot(pullX, pullY) || 1;
+      ant.vx += ((pullX / len) * 0.4 * ant.speedFactor - ant.vx) * 0.07;
+      ant.vy += ((pullY / len) * 0.4 * ant.speedFactor - ant.vy) * 0.07;
+    } else if (distDig && ant.diligence > 0.3 &&
+               inBounds(gx, gy) && distDig[idx(gx, gy)] > 3) {
+      // operária aplicada: segue pelos túneis até a frente de escavação
+      gradientSteer(ant, distDig, ant.x, ant.y, 0.42);
+      return;
+    } else {
+      // passeio com rumo que muda devagar, como quem fareja o túnel
+      ant.wander += (Math.random() - 0.5) * 0.22;
+      ant.vx += (Math.cos(ant.wander) * 0.34 * ant.speedFactor - ant.vx) * 0.05;
+      ant.vy += (Math.sin(ant.wander) * 0.34 * ant.speedFactor - ant.vy) * 0.05;
+    }
+    clampSpeed(ant, 0.42 * ant.speedFactor);
+  }
+
+  /* ---------- inteligência ---------- */
+  function updateAnts() {
+    var entranceX = Math.floor(cols / 2);
+    var royal = chambers[0] || { x: entranceX, y: surfaceRow + 22, r: 6 };
+    // câmaras profundas desbloqueiam conforme a colônia cresce
+    var allowedDigWeight = Math.max(0.2, Math.min(0.95, 1.0 - ants.length * 0.02));
+    var night = isNight();
+    var storedFoodCount = 0;
+    for (var sfi = 0; sfi < foods.length; sfi++) if (foods[sfi].stored) storedFoodCount++;
+    var pantryLow = storedFoodCount < Math.max(3, ants.length * 0.32);
+    // mapa dos túneis atualizado de tempos em tempos (a escavação muda o caminho)
+    if (!distEntrance || frameCount - lastFieldFrame > 150) {
+      recomputeFields(allowedDigWeight);
+    }
+
+    /* afastamento mútuo + encontro de antenas: formigas não atravessam
+       umas às outras; ao se cruzarem, às vezes param e se farejam */
+    if (frameCount % 2 === 0) {
+      for (var a = 0; a < ants.length; a++) {
+        for (var b = a + 1; b < ants.length; b++) {
+          var A = ants[a], B = ants[b];
+          var ddx = B.x - A.x, ddy = B.y - A.y;
+          var d2 = ddx * ddx + ddy * ddy;
+          if (d2 > 0.01 && d2 < 1.32) {
+            var dd = Math.sqrt(d2);
+            var push = (1.15 - dd) * 0.012;
+            var px = ddx / dd * push, py = ddy / dd * push;
+            if (A.caste !== 'queen') { A.vx -= px; A.vy -= py; }
+            if (B.caste !== 'queen') { B.vx += px; B.vy += py; }
+            if (dd < 1.25 && Math.random() < 0.012 &&
+                A.caste !== 'queen' && B.caste !== 'queen' &&
+                A.pauseTimer <= 0 && B.pauseTimer <= 0) {
+              A.pauseTimer = 16 + Math.random() * 22;   // trocam sinais com as antenas
+              B.pauseTimer = 16 + Math.random() * 22;
+              A.feedAnim = B.feedAnim = 20;
+            }
+          }
+        }
+      }
+    }
+
+    for (var i = 0; i < ants.length; i++) {
+      var ant = ants[i];
+      if (ant.digAnim > 0) ant.digAnim--;
+      if (ant.feedAnim > 0) ant.feedAnim--;
+      ant.stuckTimer = (ant.stuckTimer || 0) + 1;
+      if (ant.stuckTimer >= 110) {
+        ant.stuckTimer = 0;
+        if (Math.hypot(ant.x - (ant.lastX || ant.x), ant.y - (ant.lastY || ant.y)) < 2 && ant.caste !== 'queen') {
+          var ea = Math.random() * Math.PI * 2;
+          ant.vx = Math.cos(ea) * 0.45;
+          ant.vy = Math.sin(ea) * 0.45;
+          var agx = Math.round(ant.x), agy = Math.round(ant.y);
+          if (isSand(agx, agy - 1)) digCell(agx, agy - 1);
+          if (isSand(agx - 1, agy - 1)) digCell(agx - 1, agy - 1);
+          if (isSand(agx + 1, agy - 1)) digCell(agx + 1, agy - 1);
+        }
+        ant.lastX = ant.x; ant.lastY = ant.y;
+      }
+      if (ant.digCooldown > 0) ant.digCooldown--;
+      var gx = Math.round(ant.x), gy = Math.round(ant.y);
+
+      if (inBounds(gx, gy) && gy >= surfaceRow) {
+        var pIdx = idx(gx, gy);
+        homePheromone[pIdx] = Math.min(1, homePheromone[pIdx] + 0.08);
+        if (ant.carrying && ant.carrying.type === 'food') {
+          foodPheromone[pIdx] = Math.min(1, foodPheromone[pIdx] + 0.25);
+        }
+      }
+
+      /* --- RAINHA --- */
+      if (ant.caste === 'queen') {
+        ant.energy = Math.max(10, ant.energy - 0.001);
+        var distRoyal = Math.hypot(ant.x - royal.x, ant.y - royal.y);
+        if (!ant.settled) {
+          var tx = royal.x, ty = royal.y;
+          if (ant.y < surfaceRow + 2 && Math.abs(ant.x - entranceX) > 3) {
+            tx = entranceX; ty = surfaceRow + 1;
+          }
+          var dx = tx - ant.x, dy = ty - ant.y;
+          var dist = Math.hypot(dx, dy) || 1;
+          // rainha anda devagar e majestosa, virando aos poucos
+          ant.vx += (dx / dist * 0.23 - ant.vx) * 0.08;
+          ant.vy += (dy / dist * 0.23 - ant.vy) * 0.08;
+          var nextGx = Math.round(ant.x + ant.vx * 2.2);
+          var nextGy = Math.round(ant.y + ant.vy * 2.2);
+          var dugAny = false;
+          for (var oy = -1; oy <= 1; oy++) {
+            for (var ox = -2; ox <= 2; ox++) {
+              if (isSand(nextGx + ox, nextGy + oy)) { digCell(nextGx + ox, nextGy + oy); dugAny = true; }
+            }
+          }
+          if (dugAny) {
+            ant.digAnim = 14;
+            if (frameCount % 5 === 0) spawnParticles(ant.x + Math.cos(ant.angle) * 1.6,
+              ant.y + Math.sin(ant.angle) * 1.6, '#c9a06a', 2, 0.3);
+          }
+          ant.x += ant.vx; ant.y += ant.vy;
+          var qMoved = Math.hypot(ant.vx, ant.vy);
+          ant.legPhase += qMoved * 2.2;
+          ant.bobPhase += qMoved * 2.2;
+          ant.antennaPhase += 0.16;
+          ant.angle = angleLerpTurn(ant.angle, Math.atan2(ant.vy, ant.vx), 0.07);
+          if (distRoyal < 3.5) {
+            ant.settled = true;
+            ant.layCooldown = 150;
+            for (var oy2 = -3; oy2 <= 2; oy2++) {
+              for (var ox2 = -4; ox2 <= 4; ox2++) {
+                if ((ox2 * ox2) / 16 + (oy2 * oy2) / 9 <= 1 && isSand(gx + ox2, gy + oy2)) {
+                  digCell(gx + ox2, gy + oy2);
+                }
+              }
+            }
+            milestone('royal', 'A rainha escavou a câmara real. Agora ela põe os primeiros ovos.');
+          }
+        } else {
+          if (distRoyal > 3.5) {
+            ant.vx = (royal.x - ant.x) * 0.08;
+            ant.vy = (royal.y - ant.y) * 0.08;
+          } else if (Math.random() < 0.02) {
+            ant.vx = (Math.random() - 0.5) * 0.1;
+            ant.vy = (Math.random() - 0.5) * 0.05;
+            ant.grooming = Math.random() < 0.4;   // rainha se limpa entre posturas
+          } else if (Math.random() < 0.01) {
+            ant.grooming = false;
+          }
+          if (!isSolid(gx, gy + 1)) ant.vy += 0.08;
+          else if (ant.vy > 0) ant.vy = 0;
+          moveWithCollision(ant);
+          // põe ovos com as reservas do corpo; depois, com a comida das operárias
+          ant.layCooldown--;
+          if (ant.layCooldown <= 0 && ant.energy > 20 &&
+              broods.length < (cols > 180 ? 42 : 30) && ants.length < (cols > 180 ? 150 : 90)) {
+            broods.push({
+              x: ant.x + (Math.random() - 0.5) * 2.5, y: ant.y,
+              stage: 'egg', progress: 0, fed: 1.2
+            });
+            ant.energy -= 6;
+            ant.layCooldown = 1500 + Math.floor(Math.random() * 600);
+            milestone('first-egg', 'Primeiro ovo posto. A cria leva uns 2 minutos para virar operária.');
+          }
+        }
+        continue;
+      }
+
+      ant.energy = Math.max(15, ant.energy - 0.004);
+
+      /* --- micro-pausas: farejar o ar, se limpar, descansar --- */
+      if (ant.pauseTimer > 0) {
+        ant.pauseTimer--;
+        ant.vx *= 0.82; ant.vy *= 0.82;         // freia até parar
+        ant.antennaPhase += ant.resting ? 0.03 : 0.34;  // antenas trabalhando
+        if (ant.pauseTimer === 0) { ant.grooming = false; ant.resting = false; }
+        moveWithCollision(ant);
+        continue;
+      }
+      if (--ant.pauseCooldown <= 0) {
+        ant.pauseCooldown = 750 + Math.random() * 1300 - ant.diligence * 300;
+        var underground = ant.y > surfaceRow + 3;
+        if (!ant.carrying && night && underground && Math.random() < 0.4) {
+          ant.resting = true;                    // dorme um pouco no ninho
+          ant.pauseTimer = 240 + Math.random() * 420;
+        } else if (Math.random() < 0.75) {
+          ant.grooming = !ant.carrying && Math.random() < 0.38;
+          ant.pauseTimer = ant.carrying
+            ? 10 + Math.random() * 16            // fareja rápido e segue com a carga
+            : 20 + Math.random() * 45;
+        }
+      }
+
+      /* --- SOLDADO: patrulha a entrada, para e vigia --- */
+      if (ant.caste === 'soldier') {
+        if (!ant.patrolX || Math.hypot(ant.x - ant.patrolX, ant.y - (surfaceRow - 1)) < 2.4) {
+          if (ant.patrolX && ant.pauseTimer <= 0 && Math.random() < 0.8) {
+            ant.pauseTimer = 50 + Math.random() * 90;   // vigia de antenas erguidas
+          }
+          var sideP = Math.random() < 0.5 ? -1 : 1;
+          ant.patrolX = entranceX + sideP * (4 + Math.random() * 11);
+        }
+        if (ant.y > surfaceRow + 6) steerUpward(ant, entranceX);
+        else steerToward(ant, ant.patrolX, surfaceRow - 1, 0.34);
+        moveWithCollision(ant);
+        continue;
+      }
+
+      /* carga há tempo demais (perdida nos túneis): solta e recomeça,
+         para a colônia inteira não travar carregando areia */
+      if (ant.carrying && ++ant.carryTimer > (ant.carrying.type === 'sand' ? 3300 : 5400)) {
+        if (ant.carrying.type === 'food') {
+          var dropped = makeFood(ant.x, ant.y, ant.carrying.foodType, ant.y > surfaceRow + 4);
+          dropped.color = ant.carrying.color;
+          foods.push(dropped);
+        } else {
+          spawnParticles(ant.x, ant.y, ant.carrying.color, 3, 0.3);
+          ant.digCooldown = 420;
+        }
+        ant.carrying = null;
+        ant.carryTimer = 0;
+      }
+
+      /* --- OPERÁRIA carregando areia: sobe e forma o monte --- */
+      if (ant.carrying && ant.carrying.type === 'sand') {
+        if (ant.y <= surfaceRow - 0.5) {
+          var dirOut = ant.x < entranceX ? -1 : 1;
+          if (Math.abs(ant.x - entranceX) < 5) {
+            ant.vx = dirOut * 0.45; ant.vy = 0;
+            moveWithCollision(ant);
+          } else {
+            depositSandOnSurface(ant.x, ant.carrying.color);
+            spawnParticles(ant.x + Math.cos(ant.angle) * 1.4,
+              ant.y + Math.sin(ant.angle) * 1.4, ant.carrying.color, 3, 0.35);
+            ant.carrying = null;
+            ant.pauseTimer = 10 + Math.random() * 14;   // solta o grão, fareja, volta
+            ant.vx = (entranceX - ant.x) * 0.1;
+            ant.vy = 0.3;
+          }
+        } else {
+          if (ant.y < surfaceRow + 7 && isSand(Math.round(ant.x), Math.round(ant.y) - 1)) {
+            digCell(Math.round(ant.x), Math.round(ant.y) - 1);
+          }
+          steerUpward(ant, entranceX);
+          moveWithCollision(ant);
+        }
+        continue;
+      }
+
+      /* --- OPERÁRIA carregando comida: rainha, cria ou celeiro --- */
+      if (ant.carrying && ant.carrying.type === 'food') {
+        var queen = queenRef && queenRef.settled ? queenRef : null;
+        var hungryBrood = null;
+        for (var bi = 0; bi < broods.length; bi++) {
+          if (broods[bi].fed < 0.4) { hungryBrood = broods[bi]; break; }
+        }
+        if (queen && queen.energy < 88) {
+          if (Math.hypot(ant.x - queen.x, ant.y - queen.y) > 5 && distRoyal) {
+            gradientSteer(ant, distRoyal, queen.x, queen.y, 0.46);
+          } else steerToward(ant, queen.x, queen.y, 0.45);
+          moveWithCollision(ant);
+          if (Math.hypot(ant.x - queen.x, ant.y - queen.y) < 2.2) {
+            queen.energy = Math.min(100, queen.energy + 30);
+            ant.energy = 100; ant.carrying = null;
+            ant.feedAnim = 30; ant.pauseTimer = 22;   // trofalaxia boca a boca
+            queen.feedAnim = 30;
+          }
+        } else if (hungryBrood) {
+          if (Math.hypot(ant.x - hungryBrood.x, ant.y - hungryBrood.y) > 6 && distRoyal) {
+            gradientSteer(ant, distRoyal, hungryBrood.x, hungryBrood.y, 0.46);
+          } else steerToward(ant, hungryBrood.x, hungryBrood.y, 0.45);
+          moveWithCollision(ant);
+          if (Math.hypot(ant.x - hungryBrood.x, ant.y - hungryBrood.y) < 2) {
+            hungryBrood.fed = Math.min(1.5, hungryBrood.fed + 1);
+            ant.energy = 100; ant.carrying = null;
+            ant.feedAnim = 26; ant.pauseTimer = 18;   // alimenta a larva com calma
+          }
+        } else {
+          var target = bestFoodChamber(royal);
+          if (Math.hypot(ant.x - target.x, ant.y - target.y) > 5 && distFood) {
+            gradientSteer(ant, distFood, target.x, target.y, 0.46);
+          } else steerToward(ant, target.x, target.y, 0.45);
+          moveWithCollision(ant);
+          if (Math.hypot(ant.x - target.x, ant.y - target.y) < 3.2) {
+            var storedFood = makeFood(
+              ant.x + (Math.random() - 0.5) * 1.5, ant.y, ant.carrying.foodType, true);
+            storedFood.color = ant.carrying.color;
+            storedFood.size = ant.carrying.size || 1;
+            foods.push(storedFood);
+            ant.energy = 100; ant.carrying = null;
+            ant.pauseTimer = 8 + Math.random() * 10;
+            milestone('granary', 'Comida guardada no celeiro.');
+          }
+        }
+        continue;
+      }
+
+      /* --- OPERÁRIA livre: prioridades --- */
+      // de noite, quem está na superfície volta para dentro
+      if (night && ant.y < surfaceRow - 0.5 && Math.abs(ant.x - entranceX) > 4) {
+        steerToward(ant, entranceX, surfaceRow + 3, 0.44);
+        moveWithCollision(ant);
+        continue;
+      }
+      var surfaceFood = nearestUnstoredFood(ant.x, ant.y);
+      if (surfaceFood && (!night || Math.hypot(surfaceFood.x - ant.x, surfaceFood.y - ant.y) < 10)) {
+        var fd = Math.hypot(surfaceFood.x - ant.x, surfaceFood.y - ant.y);
+        if (fd < 1.6) {
+          ant.carrying = { type: 'food', foodType: surfaceFood.type,
+            color: surfaceFood.color, size: surfaceFood.size };
+          ant.carryTimer = 0;
+          foods.splice(foods.indexOf(surfaceFood), 1);
+          ant.pauseTimer = 12 + Math.random() * 16;   // morde, ajeita a carga e parte
+          continue;
+        }
+        if (ant.y <= surfaceRow + 2 || fd < 13 + ant.boldness * 11) {
+          if (ant.y > surfaceRow + 1.5 && surfaceFood.y < surfaceRow + 1) {
+            steerUpward(ant, entranceX);   // sobe pela entrada, depois fareja
+          } else {
+            steerToward(ant, surfaceFood.x, surfaceFood.y, 0.46);
+          }
+          moveWithCollision(ant);
+          continue;
+        }
+      }
+      // babá: levar comida do celeiro para rainha/cria famintas
+      var queen2 = queenRef && queenRef.settled ? queenRef : null;
+      var needsFeeding = (queen2 && queen2.energy < 78) || broods.some(function (b) { return b.fed < 0.35; });
+      if (needsFeeding) {
+        var stored = null;
+        for (var fi = 0; fi < foods.length; fi++) {
+          if (foods[fi].stored) { stored = foods[fi]; break; }
+        }
+        if (stored) {
+          if (Math.hypot(stored.x - ant.x, stored.y - ant.y) < 1.6) {
+            ant.carrying = { type: 'food', foodType: stored.type,
+              color: stored.color, size: stored.size };
+          ant.carryTimer = 0;
+            foods.splice(foods.indexOf(stored), 1);
+          } else {
+            steerToward(ant, stored.x, stored.y, 0.42);
+            moveWithCollision(ant);
+          }
+          continue;
+        }
+      }
+      if (surfaceFood && ant.y > surfaceRow && !night &&
+          ((queen2 && queen2.energy < 78) || Math.random() < 0.008 + ant.boldness * 0.03)) {
+        steerUpward(ant, entranceX);
+        moveWithCollision(ant);
+        continue;
+      }
+      // celeiro baixo e comida lá fora: as mais corajosas sobem para
+      // forragear em vez de escavar (divisão de trabalho por personalidade)
+      if (surfaceFood && pantryLow && !night && ant.y > surfaceRow && ant.boldness > 0.35) {
+        steerUpward(ant, entranceX);
+        moveWithCollision(ant);
+        continue;
+      }
+      // escavar seguindo o blueprint
+      if (ant.digCooldown <= 0 && ant.y >= surfaceRow - 1) {
+        var digTarget = adjacentBlueprintSand(gx, gy, allowedDigWeight);
+        if (digTarget && digTarget.y < surfaceRow + 7 &&
+            digBlueprint[idx(digTarget.x, digTarget.y)] < 0.98) digTarget = null;
+        if (digTarget) {
+          var grain = digCell(digTarget.x, digTarget.y);
+          if (grain) {
+            ant.carrying = { type: 'sand', color: grain, size: 0.85 + Math.random() * 0.4 };
+          ant.carryTimer = 0;
+            ant.digCooldown = 25;
+            ant.digAnim = 20;                 // cabeça raspando a parede
+            ant.pauseTimer = 12 + Math.random() * 10;
+            spawnParticles(digTarget.x, digTarget.y, grain, 3, 0.4);
+            continue;
+          }
+        }
+      }
+      // explorar / subir para forragear
+      if (surfaceFood && ant.y > surfaceRow && !night) {
+        steerUpward(ant, entranceX);
+        moveWithCollision(ant);
+      } else {
+        explore(ant, entranceX, allowedDigWeight);
+        moveWithCollision(ant);
+      }
+    }
+  }
+
+  /* ---------- desenho ---------- */
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function mix(c1, c2, t) {
+    return 'rgb(' + Math.round(lerp(c1[0], c2[0], t)) + ',' +
+           Math.round(lerp(c1[1], c2[1], t)) + ',' +
+           Math.round(lerp(c1[2], c2[2], t)) + ')';
+  }
+
+  function render() {
+    var surfY = surfaceRow * CELL;
+    // céu conforme a hora real
+    var sky = ctx.createLinearGradient(0, 0, 0, surfY + 24);
+    sky.addColorStop(0, mix([10, 14, 34], [86, 156, 214], dayFactor));
+    sky.addColorStop(1, mix([26, 30, 54], [196, 222, 236], dayFactor));
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+
+    // estrelas à noite (posições fixas, baratas)
+    if (dayFactor < 0.55) {
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.8 * (1 - dayFactor / 0.55)) + ')';
+      for (var s = 0; s < Math.max(46, Math.floor(width / 18)); s++) {
+        var sx = ((s * 73) % width), sy = ((s * 37) % Math.max(20, surfY - 14));
+        ctx.fillRect(sx, sy, s % 5 === 0 ? 2 : 1, s % 5 === 0 ? 2 : 1);
+      }
+    }
+    // sol de dia, lua de noite — posição pela hora real
+    var isDay = clockHour >= 6 && clockHour < 18;
+    var arcT = isDay ? (clockHour - 6) / 12 : ((clockHour + 6) % 24) / 12;
+    var bodyX = 24 + arcT * (width - 48);
+    var bodyY = surfY - 12 - Math.sin(arcT * Math.PI) * (surfY - 34);
+    if (isDay) {
+      var glow = ctx.createRadialGradient(bodyX, bodyY, 2, bodyX, bodyY, 44);
+      glow.addColorStop(0, 'rgba(255,236,170,.85)');
+      glow.addColorStop(1, 'rgba(255,236,170,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(bodyX, bodyY, 44, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ffedb5';
+      ctx.beginPath(); ctx.arc(bodyX, bodyY, 11, 0, 7); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(240,244,255,.92)';
+      ctx.beginPath(); ctx.arc(bodyX, bodyY, 9, 0, 7); ctx.fill();
+      ctx.fillStyle = mix([10, 14, 34], [86, 156, 214], dayFactor);
+      ctx.beginPath(); ctx.arc(bodyX + 4, bodyY - 2, 7.5, 0, 7); ctx.fill();
+    }
+
+    // terreno (buffer pronto)
+    ctx.drawImage(terrainCanvas, 0, 0);
+
+    // grama na superfície, balançando com a brisa
+    ctx.strokeStyle = mix([24, 52, 30], [74, 140, 62], dayFactor);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (var gi = 0; gi < grass.length; gi++) {
+      var g = grass[gi];
+      var swayG = Math.sin(frameCount * 0.02 + g.x * 0.05) * 1.6;
+      ctx.moveTo(g.x, surfY + 1);
+      ctx.quadraticCurveTo(g.x + g.lean * 0.4, surfY - g.h * 0.6,
+        g.x + g.lean + swayG, surfY - g.h);
+    }
+    ctx.stroke();
+
+    // brilho fraco do feromônio de comida nos túneis
+    for (var y = surfaceRow; y < rows; y += 3) {
+      for (var x = 1; x < cols - 1; x += 3) {
+        var i = idx(x, y);
+        if (grid[i] === AIR && foodPheromone[i] > 0.15) {
+          ctx.fillStyle = 'rgba(74,222,128,' + Math.min(0.2, foodPheromone[i] * 0.22) + ')';
+          ctx.fillRect(x * CELL, y * CELL, CELL * 3, CELL * 3);
+        }
+      }
+    }
+
+    // cria: ovo brilhante, larva segmentada que se mexe, pupa em casulo
+    for (var bi = 0; bi < broods.length; bi++) {
+      var b = broods[bi];
+      var bx = b.x * CELL, by = b.y * CELL;
+      if (b.stage === 'egg') {
+        ctx.fillStyle = '#f7efdb';
+        ctx.beginPath(); ctx.ellipse(bx, by, 2.3, 1.6, 0.2, 0, 7); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.75)';
+        ctx.beginPath(); ctx.ellipse(bx - 0.7, by - 0.6, 0.9, 0.5, 0.2, 0, 7); ctx.fill();
+      } else if (b.stage === 'larva') {
+        var wig = Math.sin(frameCount * 0.06 + bi * 1.7) * 0.5;
+        ctx.fillStyle = '#f3dfae';
+        ctx.beginPath(); ctx.ellipse(bx, by, 3.6, 2.2, wig * 0.14, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(190,150,90,.65)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        for (var seg = -2; seg <= 2; seg++) {
+          ctx.moveTo(bx + seg * 1.3, by - 1.7 + Math.abs(seg) * 0.35);
+          ctx.lineTo(bx + seg * 1.3 + wig * 0.3, by + 1.7 - Math.abs(seg) * 0.35);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#c9a15e';
+        ctx.beginPath(); ctx.arc(bx + 3.2, by + wig * 0.4, 1.05, 0, 7); ctx.fill();
+      } else {
+        ctx.fillStyle = '#d9b878';
+        ctx.beginPath(); ctx.ellipse(bx, by, 3.9, 2.3, 0.08, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(150,110,55,.55)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 3.1, 1.7, 0.08, 0, 7);
+        ctx.moveTo(bx - 3.6, by + 0.4); ctx.lineTo(bx + 3.6, by - 0.2);
+        ctx.stroke();
+      }
+    }
+    // comida, cada tipo com sua forma
+    for (var fi = 0; fi < foods.length; fi++) {
+      var f = foods[fi];
+      drawFoodItem(f.x * CELL, f.y * CELL, f.type, f.color, f.size || 1, f.rot || 0);
+    }
+    // partículas de areia escavada
+    for (var pi = 0; pi < particles.length; pi++) {
+      var p = particles[pi];
+      ctx.globalAlpha = Math.min(1, p.life / 18);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x * CELL - p.size / 2, p.y * CELL - p.size / 2, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+    // formigas
+    for (var ai = 0; ai < ants.length; ai++) drawAnt(ants[ai]);
+
+    // véu da noite sobre tudo (a superfície escurece de verdade)
+    if (dayFactor < 0.92) {
+      ctx.fillStyle = 'rgba(8,12,34,' + ((0.92 - dayFactor) * 0.42) + ')';
+      ctx.fillRect(0, 0, width, height);
+    }
+    // reflexo do vidro nas laterais
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.fillRect(0, 0, 4, height);
+    ctx.fillRect(width - 4, 0, 4, height);
+  }
+
+  /* comida com forma própria: semente, frutinha, gota, migalha, folha */
+  function drawFoodItem(px, py, type, color, size, rot) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(rot);
+    ctx.scale(size, size);
+    if (type === 'berry') {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(0, 0, 2.9, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.5)';
+      ctx.beginPath(); ctx.arc(-1, -1.1, 0.95, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#4a5d23'; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(0, -2.7); ctx.quadraticCurveTo(0.6, -4, 1.7, -4.4); ctx.stroke();
+    } else if (type === 'folha') {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(-4.2, 0);
+      ctx.quadraticCurveTo(-1, -3.4, 4.4, -0.6);
+      ctx.quadraticCurveTo(1, 3.2, -4.2, 0);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(28,70,24,.7)'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(-4, 0); ctx.quadraticCurveTo(0, -0.5, 4.2, -0.6); ctx.stroke();
+    } else if (type === 'nectar') {
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath();
+      ctx.moveTo(0, -3.4);
+      ctx.quadraticCurveTo(2.5, 0.4, 1.9, 1.9);
+      ctx.quadraticCurveTo(1.2, 3.2, 0, 3.2);
+      ctx.quadraticCurveTo(-1.2, 3.2, -1.9, 1.9);
+      ctx.quadraticCurveTo(-2.5, 0.4, 0, -3.4);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(255,255,255,.55)';
+      ctx.beginPath(); ctx.arc(-0.8, 0.9, 0.7, 0, 7); ctx.fill();
+    } else if (type === 'crumb') {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(-2.6, 1.4); ctx.lineTo(-1.6, -1.8); ctx.lineTo(0.8, -2.5);
+      ctx.lineTo(2.7, -0.4); ctx.lineTo(1.9, 2.1); ctx.lineTo(-0.7, 2.6);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(90,55,20,.45)';
+      ctx.beginPath(); ctx.arc(0.4, 0.3, 0.7, 0, 7); ctx.fill();
+    } else { /* seed */
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.ellipse(0, 0, 3.2, 2.1, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(140,105,35,.75)'; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(-2.9, 0); ctx.quadraticCurveTo(0, 0.9, 2.9, 0); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.4)';
+      ctx.beginPath(); ctx.ellipse(-1, -0.9, 1.1, 0.55, -0.3, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* Formiga desenhada de cima, com anatomia de verdade:
+     cabeça com olhos e mandíbulas, antenas cotoveladas que farejam,
+     tórax em duas partes, pecíolo, gáster listrado que respira e
+     seis patas articuladas em marcha tripé (três no chão, três no ar). */
+  function drawAnt(ant) {
+    var px = ant.x * CELL, py = ant.y * CELL;
+    var age = frameCount - ant.bornFrame;
+    var pal = ant.caste === 'queen' ? ant.palette :
+              age < 1100 ? ant.palettePale : (age < 2600 ? ant.paletteMid : ant.palette);
+    var scale = (ant.caste === 'queen' ? 1.78 : ant.caste === 'soldier' ? 1.42 : 1.16) * ant.size;
+    var speed = Math.hypot(ant.vx, ant.vy);
+    var moving = speed > 0.04 && ant.pauseTimer <= 0;
+
+    // sombra suave sob o corpo
+    ctx.fillStyle = 'rgba(0,0,0,.17)';
+    ctx.beginPath();
+    ctx.ellipse(px + 1, py + 2.2, 5.4 * scale, 2 * scale, ant.angle, 0, 7);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(px, py);
+    // balanço lateral do passo + raspada da cabeça ao escavar
+    var swayBody = moving ? Math.sin(ant.bobPhase) * 0.055 : 0;
+    var digPitch = ant.digAnim > 0 ? Math.sin(frameCount * 0.85) * 0.13 : 0;
+    ctx.rotate(ant.angle + swayBody + digPitch);
+    ctx.scale(scale, scale);
+    if (ant.resting) ctx.scale(1, 0.94);
+
+    /* --- patas articuladas (fêmur + tíbia), marcha tripé --- */
+    var hipX = [1.55, 0.15, -1.25];
+    var splay = [1.5, 0.1, -1.7];       // dianteiras p/ frente, traseiras p/ trás
+    ctx.lineCap = 'round';
+    for (var side = -1; side <= 1; side += 2) {
+      for (var pair = 0; pair < 3; pair++) {
+        // tripé: (frente-esq, meio-dir, trás-esq) juntos; os outros três opostos
+        var tripod = ((pair + (side > 0 ? 1 : 0)) % 2 === 0) ? 0 : Math.PI;
+        var phase = ant.legPhase + tripod;
+        var stepSwing = moving ? Math.sin(phase) * 1.85 : Math.sin(phase) * 0.22;
+        var lift = moving ? Math.max(0, Math.cos(phase)) * 0.85 : 0;
+        var tuck = ant.resting ? 0.72 : 1;
+        var hx = hipX[pair], hy = side * 0.85;
+        var kneeX = hx + splay[pair] * 0.55 + stepSwing * 0.35;
+        var kneeY = side * (3.15 * tuck - lift * 0.5);
+        var footX = hx + splay[pair] + stepSwing;
+        var footY = side * (5.15 * tuck - lift);
+        if (ant.grooming && pair === 0) {
+          // pata da frente levantada, limpando a antena
+          var rub = Math.sin(frameCount * 0.55 + side) * 0.7;
+          kneeX = hx + 1.7; kneeY = side * 2.1;
+          footX = hx + 3.1 + rub; footY = side * (1.15 + rub * 0.4);
+        }
+        ctx.strokeStyle = pal.leg;
+        ctx.lineWidth = 0.95;
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(kneeX, kneeY); ctx.stroke();
+        ctx.lineWidth = 0.68;
+        ctx.beginPath(); ctx.moveTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
+        ctx.fillStyle = pal.leg;
+        ctx.beginPath(); ctx.arc(footX, footY, 0.42, 0, 7); ctx.fill();
+      }
+    }
+
+    /* --- gáster (abdômen) listrado, respirando e balançando --- */
+    var breathe = 1 + Math.sin(frameCount * 0.045 + ant.bobPhase * 0.4) *
+      (ant.caste === 'queen' && ant.settled ? 0.045 : 0.022);
+    var gasterSway = moving ? Math.sin(ant.bobPhase - 0.9) * 0.09 : Math.sin(frameCount * 0.03 + ant.wander) * 0.03;
+    ctx.save();
+    ctx.translate(-2.15, 0);
+    ctx.rotate(gasterSway);
+    var gLen = ant.caste === 'queen' ? 4.5 : 3.15;
+    var gWid = (ant.caste === 'queen' ? 2.95 : 2.05) * breathe;
+    ctx.fillStyle = pal.gaster;
+    ctx.beginPath();
+    ctx.moveTo(0.4, 0);
+    ctx.bezierCurveTo(-0.6, -gWid, -gLen * 0.72, -gWid * 0.96, -gLen, 0);
+    ctx.bezierCurveTo(-gLen * 0.72, gWid * 0.96, -0.6, gWid, 0.4, 0);
+    ctx.fill();
+    // faixas dos segmentos
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = pal.band;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    for (var bandI = 1; bandI <= 3; bandI++) {
+      var bx2 = -gLen * bandI / 3.6;
+      ctx.moveTo(bx2 + 0.55, -gWid);
+      ctx.quadraticCurveTo(bx2 - 0.5, 0, bx2 + 0.55, gWid);
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,235,200,.20)';
+    ctx.beginPath();
+    ctx.ellipse(-gLen * 0.42, -gWid * 0.42, gLen * 0.34, gWid * 0.3, -0.25, 0, 7);
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+
+    /* --- pecíolo (o nozinho entre tórax e gáster) --- */
+    ctx.fillStyle = pal.body;
+    ctx.beginPath(); ctx.ellipse(-1.95, 0, 0.72, 0.62, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-1.25, 0, 0.6, 0.55, 0, 0, 7); ctx.fill();
+
+    /* --- tórax em duas partes --- */
+    ctx.fillStyle = pal.thorax;
+    ctx.beginPath(); ctx.ellipse(-0.55, 0, 1.35, 1.08, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = pal.body;
+    ctx.beginPath(); ctx.ellipse(0.95, 0, 1.5, 1.22, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,235,200,.22)';
+    ctx.beginPath(); ctx.ellipse(0.75, -0.5, 0.95, 0.5, -0.2, 0, 7); ctx.fill();
+    if (ant.caste === 'queen') {
+      // cicatrizes onde ficavam as asas, antes da fundação
+      ctx.strokeStyle = 'rgba(40,10,16,.55)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(0.2, -0.95); ctx.lineTo(1.5, -0.55);
+      ctx.moveTo(0.2, 0.95); ctx.lineTo(1.5, 0.55);
+      ctx.stroke();
+    }
+
+    /* --- cabeça --- */
+    var headR = ant.caste === 'soldier' ? 2.05 : ant.caste === 'queen' ? 1.72 : 1.5;
+    var headX = 3.05;
+    var headBob = ant.feedAnim > 0 ? Math.sin(frameCount * 0.6) * 0.16 : 0;
+    ctx.save();
+    ctx.translate(headX + headBob, 0);
+    ctx.fillStyle = pal.head;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, headR, headR * 0.88, 0, 0, 7);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,235,200,.18)';
+    ctx.beginPath(); ctx.ellipse(-0.3, -headR * 0.42, headR * 0.55, headR * 0.34, -0.2, 0, 7); ctx.fill();
+    // olhos compostos com brilho
+    for (var es = -1; es <= 1; es += 2) {
+      ctx.fillStyle = pal.eye;
+      ctx.beginPath(); ctx.ellipse(0.15, es * headR * 0.62, 0.52, 0.66, es * 0.35, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.75)';
+      ctx.beginPath(); ctx.arc(0.32, es * headR * 0.62 - 0.2, 0.17, 0, 7); ctx.fill();
+    }
+    if (ant.caste === 'queen') {   // três olhinhos simples no topo
+      ctx.fillStyle = pal.eye;
+      ctx.beginPath();
+      ctx.arc(-0.55, 0, 0.2, 0, 7); ctx.arc(-0.95, -0.42, 0.18, 0, 7); ctx.arc(-0.95, 0.42, 0.18, 0, 7);
+      ctx.fill();
+    }
+    // mandíbulas que abrem e fecham (segurando a carga, se houver)
+    var mandOpen = ant.carrying ? 0.32 :
+      0.3 + Math.abs(Math.sin(frameCount * (ant.digAnim > 0 ? 0.7 : 0.14) + ant.wander)) *
+      (ant.digAnim > 0 || ant.feedAnim > 0 ? 0.5 : 0.22);
+    var mandLen = ant.caste === 'soldier' ? 2.15 : 1.45;
+    ctx.strokeStyle = pal.leg;
+    ctx.lineWidth = ant.caste === 'soldier' ? 1.05 : 0.8;
+    for (var ms = -1; ms <= 1; ms += 2) {
+      ctx.beginPath();
+      ctx.moveTo(headR * 0.82, ms * headR * 0.34);
+      ctx.quadraticCurveTo(headR * 0.82 + mandLen * 0.75, ms * (headR * 0.34 + mandOpen),
+        headR * 0.82 + mandLen, ms * mandOpen * 0.35);
+      ctx.stroke();
+    }
+    /* antenas cotoveladas: escapo longo + flagelo que fareja o ar */
+    var waveAmp = ant.resting ? 0.05 : (ant.pauseTimer > 0 ? 0.5 : 0.3);
+    for (var as2 = -1; as2 <= 1; as2 += 2) {
+      var wave = Math.sin(ant.antennaPhase + as2 * 1.3) * waveAmp;
+      var droop = ant.resting ? -0.85 : (ant.grooming ? -0.35 : 0);
+      var baseX = headR * 0.55, baseY = as2 * headR * 0.4;
+      var elbowX = baseX + 1.55 + droop * 0.7;
+      var elbowY = baseY + as2 * (1.55 - droop * 0.4);
+      var tipX = elbowX + 1.9 + droop * 1.5 + wave * 0.7;
+      var tipY = elbowY + as2 * (0.55 + wave) - droop * as2 * 0.9;
+      ctx.strokeStyle = pal.leg;
+      ctx.lineWidth = 0.72;
+      ctx.beginPath(); ctx.moveTo(baseX, baseY); ctx.lineTo(elbowX, elbowY); ctx.stroke();
+      ctx.lineWidth = 0.58;
+      ctx.beginPath();
+      ctx.moveTo(elbowX, elbowY);
+      ctx.quadraticCurveTo(elbowX + 1.05, elbowY + as2 * 0.5 + wave * 0.5, tipX, tipY);
+      ctx.stroke();
+      ctx.fillStyle = pal.leg;
+      ctx.beginPath(); ctx.arc(tipX, tipY, 0.34, 0, 7); ctx.fill();
+    }
+    ctx.restore(); // cabeça
+
+    /* --- carga nas mandíbulas --- */
+    if (ant.carrying) {
+      var carryBob = moving ? Math.abs(Math.sin(ant.bobPhase)) * 0.35 : 0;
+      var carryX = headX + headR + (ant.caste === 'soldier' ? 1.7 : 1.25);
+      if (ant.carrying.type === 'sand') {
+        ctx.fillStyle = ant.carrying.color;
+        var sr = 1.85 * (ant.carrying.size || 1);
+        ctx.beginPath();
+        ctx.moveTo(carryX - sr, carryBob * 0.4);
+        ctx.lineTo(carryX - sr * 0.3, -sr * 0.85 + carryBob * 0.4);
+        ctx.lineTo(carryX + sr * 0.85, -sr * 0.35 + carryBob * 0.4);
+        ctx.lineTo(carryX + sr * 0.6, sr * 0.8 + carryBob * 0.4);
+        ctx.lineTo(carryX - sr * 0.55, sr * 0.75 + carryBob * 0.4);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.28)';
+        ctx.beginPath(); ctx.arc(carryX - sr * 0.3, -sr * 0.35, sr * 0.3, 0, 7); ctx.fill();
+      } else {
+        drawFoodItem(carryX + 0.6, carryBob * 0.4, ant.carrying.foodType,
+          ant.carrying.color, (ant.carrying.size || 1) * 1.12,
+          Math.sin(ant.bobPhase * 0.5) * 0.22);
+      }
+    }
+    ctx.restore();
+  }
+
+  /* ---------- HUD ---------- */
+  function updateHUD() {
+    elAnts.textContent = ants.length + (ants.length === 1 ? ' formiga' : ' formigas');
+    elAge.textContent = colonyAgeText();
+    elBrood.textContent = broods.length;
+    var stored = 0;
+    for (var i = 0; i < foods.length; i++) if (foods[i].stored) stored++;
+    elFood.textContent = stored;
+    elQueenDot.classList.toggle('active', !!queenRef);
+    elPhase.textContent =
+      ants.length === 1 ? (queenRef && queenRef.settled ? 'rainha pondo ovos' : 'fundação') :
+      ants.length < 6 ? 'primeiras operárias' :
+      ants.length < 16 ? 'colônia crescendo' :
+      ants.length < 35 ? 'colônia estabelecida' : 'colônia grande';
+  }
+
+  /* ---------- laço principal ---------- */
+  var lastAutoSaveAt = performance.now();
+  function loop() {
+    for (var step = 0; !paused && step < simSpeed; step++) {
+      frameCount++;
+      /* comida cai sozinha, esporadicamente, conforme a necessidade
+         da colônia — checagem a cada ~22s de simulação */
+      surfaceFoodTimer++;
+      if (surfaceFoodTimer > 1350) {
+        surfaceFoodTimer = 0;
+        maybeDropFoodFromSky();
+      }
+      updateFoods();
+      updateBrood();
+      updateAnts();
+      updateParticles();
+      if (frameCount % 6 === 0) updatePheromones();
+    }
+    render();
+    if (paused || frameCount % 20 === 0) { updateClock(); updateHUD(); }
+    // autosave a cada 5 segundos
+    var nowMs = performance.now();
+    if (nowMs - lastAutoSaveAt > 5000) {
+      lastAutoSaveAt = nowMs;
+      saveState();
+    }
+    requestAnimationFrame(loop);
+  }
+
+  /* salva imediatamente ao fechar, recarregar ou minimizar/ocultar a aba */
+  window.addEventListener('beforeunload', saveState);
+  window.addEventListener('pagehide', saveState);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') saveState();
+  });
+
+  /* ---------- interação: toque, mouse e teclado ----------
+     Tocar/clicar no formigueiro não solta comida (ela cai sozinha,
+     conforme a necessidade). No celular: toque duplo sai da tela cheia.
+     No PC: roda do mouse dá zoom, arrastar move a vista ampliada,
+     clique duplo alterna a tela cheia e o teclado controla tudo —
+     F tela cheia, Espaço/P pausa, 1/2/3 velocidade, H esconde a
+     interface, R reiniciar, 0 vista inteira, setas movem a vista. */
+  var lastTapAt = -10000;
+  var lastExitAt = -10000;
+  var dragging = false, dragMoved = false, dragStartX = 0, dragStartY = 0;
+  var dragPanX = 0, dragPanY = 0;
+  canvas.addEventListener('pointerdown', function (e) {
+    var now = performance.now();
+    if ((document.fullscreenElement || document.body.classList.contains('immersive')) &&
+        now - lastTapAt < 350) {
+      exitFullscreen();
+      lastExitAt = now;
+      lastTapAt = 0;
+      return;
+    }
+    lastTapAt = now;
+    if (viewZoom > 1.01) {
+      dragging = true; dragMoved = false;
+      dragStartX = e.clientX; dragStartY = e.clientY;
+      dragPanX = panX; dragPanY = panY;
+      document.body.classList.add('panning');
+      if (canvas.setPointerCapture) {
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+    }
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    var dx = e.clientX - dragStartX, dy = e.clientY - dragStartY;
+    if (Math.abs(dx) + Math.abs(dy) > 4) dragMoved = true;
+    panX = dragPanX + dx; panY = dragPanY + dy;
+    clampPan();
+    applyView();
+  });
+  function endDrag() {
+    dragging = false;
+    document.body.classList.remove('panning');
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  canvas.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var rect = stage.getBoundingClientRect();
+    zoomAt(e.clientX - rect.left, e.clientY - rect.top,
+           Math.exp(-e.deltaY * 0.0016));
+  }, { passive: false });
+
+  canvas.addEventListener('dblclick', function (e) {
+    e.preventDefault();
+    if (dragMoved) return;
+    // o toque/clique duplo que acabou de sair da tela cheia não reabre
+    if (performance.now() - lastExitAt < 600) return;
+    toggleFullscreen();
+  });
+
+  // nenhum botão deixa o toque/clique vazar para o canvas
+  [btnFs, btnSpeed, btnReset, btnPause, btnViewReset].forEach(function (btn) {
+    btn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    btn.addEventListener('click', function () { btn.blur(); });
+  });
+  btnViewReset.addEventListener('click', resetView);
+
+  var speeds = [1, 2, 5];
+  function setSpeed(v) {
+    simSpeed = v;
+    elSpeedVal.textContent = simSpeed + 'x';
+    saveState();
+    showToast(simSpeed === 1
+      ? 'Tempo real: o dia e a noite seguem o seu relógio.'
+      : 'Colônia ' + simSpeed + 'x mais rápida (dia e noite continuam reais).');
+  }
+  btnSpeed.addEventListener('click', function () {
+    setSpeed(speeds[(speeds.indexOf(simSpeed) + 1) % speeds.length]);
+  });
+
+  function setPaused(v) {
+    paused = v;
+    elPauseIcon.innerHTML = paused ? '&#9654;' : '&#10073;&#10073;';
+    elPauseLabel.textContent = paused ? 'Continuar' : 'Pausar';
+    if (paused) saveState();
+    showToast(paused
+      ? 'Colônia pausada. Espaço para continuar.'
+      : 'Colônia andando de novo.');
+  }
+  btnPause.addEventListener('click', function () { setPaused(!paused); });
+
+  function exitFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    document.body.classList.remove('immersive');
+  }
+  function toggleFullscreen() {
+    if (document.fullscreenElement || document.body.classList.contains('immersive')) {
+      exitFullscreen();
+      return;
+    }
+    if (stage.requestFullscreen) {
+      var pr = stage.requestFullscreen();
+      if (pr && pr.catch) {
+        // alguns navegadores de celular recusam: cai para o modo imersivo,
+        // que esconde toda a interface e deixa só o formigueiro
+        pr.catch(function () { document.body.classList.add('immersive'); });
+      }
+    } else {
+      document.body.classList.add('immersive');
+    }
+  }
+  btnFs.addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleFullscreen();
+  });
+
+  function openReset() { confirmOverlay.classList.add('open'); }
+  function closeReset() { confirmOverlay.classList.remove('open'); }
+  btnReset.addEventListener('click', openReset);
+  document.getElementById('cancel-reset').addEventListener('click', closeReset);
+  document.getElementById('confirm-reset').addEventListener('click', function () {
+    closeReset();
+    resetView();
+    if (paused) setPaused(false);
+    initSimulation();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var key = e.key.toLowerCase();
+    if (confirmOverlay.classList.contains('open')) {
+      if (key === 'escape') closeReset();
+      else if (key === 'enter') document.getElementById('confirm-reset').click();
+      return;
+    }
+    if (key === 'f') toggleFullscreen();
+    else if (key === ' ' || key === 'p') { e.preventDefault(); setPaused(!paused); }
+    else if (key === '1') setSpeed(1);
+    else if (key === '2') setSpeed(2);
+    else if (key === '3') setSpeed(5);
+    else if (key === 'h') {
+      if (!document.fullscreenElement) document.body.classList.toggle('immersive');
+    }
+    else if (key === 'r') openReset();
+    else if (key === '0') resetView();
+    else if (key === '+' || key === '=') zoomAt(stageW / 2, stageH / 2, 1.3);
+    else if (key === '-' || key === '_') zoomAt(stageW / 2, stageH / 2, 1 / 1.3);
+    else if (key.indexOf('arrow') === 0) {
+      e.preventDefault();
+      if (viewZoom <= 1.01) zoomAt(stageW / 2, stageH / 2, 1.6);
+      var stepPx = 70;
+      if (key === 'arrowleft') panX += stepPx;
+      else if (key === 'arrowright') panX -= stepPx;
+      else if (key === 'arrowup') panY += stepPx;
+      else if (key === 'arrowdown') panY -= stepPx;
+      clampPan();
+      applyView();
+    }
+    else if (key === 'escape') document.body.classList.remove('immersive');
+  });
+  document.addEventListener('keyup', function (e) {
+    if (e.key === ' ') e.preventDefault();
+  });
+
+  // tenta restaurar a colônia salva; se não houver, funda do zero
+  if (!loadState()) {
+    initSimulation();
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
