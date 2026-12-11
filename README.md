@@ -1,6 +1,6 @@
 # Simulador de Formigas
 
-![Formigueiro em corte transversal, com a rainha na câmara real, operárias, cria e celeiro](preview.svg)
+![Print real do formigueiro: entrada única pelo túnel principal, câmaras ligadas por ramais e a rainha na câmara profunda](preview.png)
 
 **▶ [Jogar direto no navegador](https://henrique4kss-cyber.github.io/Simulador-de-formigueiro/)** — sem baixar nada. No PC ele fica na horizontal, ocupando a tela larga, e fica melhor para acompanhar a colônia; no celular em pé, continua vertical.
 
