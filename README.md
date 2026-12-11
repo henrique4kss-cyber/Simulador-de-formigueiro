@@ -1,5 +1,7 @@
 # Simulador de Formigas
 
+![Formigueiro em corte transversal, com a rainha na câmara real, operárias, cria e celeiro](preview.svg)
+
 Um formigueiro vivo em um único arquivo HTML — sem dependências, sem instalação. É só abrir o `index.html` no navegador, no celular ou no PC.
 
 ## Como a colônia funciona
