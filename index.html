@@ -353,6 +353,8 @@
           pauseTimer: a.pauseTimer, pauseCooldown: a.pauseCooldown,
           grooming: a.grooming, resting: a.resting, carryTimer: a.carryTimer,
           digAnim: a.digAnim, feedAnim: a.feedAnim, patrolX: a.patrolX,
+          scoutTimer: a.scoutTimer || 0, scoutX: a.scoutX || 0,
+          scoutCooldown: a.scoutCooldown || 0,
           stuckTimer: a.stuckTimer, lastX: a.lastX, lastY: a.lastY
         });
       }
@@ -462,7 +464,8 @@
         settled: false, size: 1, speedFactor: 1, boldness: 0.5, diligence: 0.5,
         wander: 0, bornFrame: 0, tint: 0, pauseTimer: 0, pauseCooldown: 300,
         grooming: false, resting: false, carryTimer: 0, digAnim: 0,
-        feedAnim: 0, patrolX: 0, stuckTimer: 0
+        feedAnim: 0, patrolX: 0, scoutTimer: 0, scoutX: 0, scoutCooldown: 0,
+        stuckTimer: 0
       };
       for (var i = 0; i < s.ants.length; i++) {
         var sa = s.ants[i];
@@ -564,6 +567,7 @@
       ants[k].x += offsetX;
       ants[k].lastX = (ants[k].lastX || ants[k].x) + offsetX;
       if (ants[k].patrolX) ants[k].patrolX += offsetX;
+      if (ants[k].scoutX) ants[k].scoutX += offsetX;
     }
     for (k = 0; k < foods.length; k++) foods[k].x += offsetX;
     for (k = 0; k < broods.length; k++) broods[k].x += offsetX;
@@ -1001,6 +1005,9 @@
       digAnim: 0,                     // animação de escavar (cabeça raspando)
       feedAnim: 0,                    // trofalaxia: alimentando outra
       patrolX: 0,                     // soldado: ponto de patrulha atual
+      scoutTimer: 0,                  // operária explorando a superfície
+      scoutX: 0,                      // ponto da superfície sendo explorado
+      scoutCooldown: 0,               // descanso entre uma exploração e outra
       stuckTimer: 0, lastX: gx, lastY: gy
     };
     ants.push(ant);
@@ -1330,8 +1337,12 @@
      ida/volta e um balanço farejante para não parecer trilho */
   function gradientSteer(ant, field, tx, ty, baseSpeed) {
     var gx = Math.round(ant.x), gy = Math.round(ant.y);
-    var d0 = inBounds(gx, gy) ? field[idx(gx, gy)] : -1;
-    if (d0 < 0) { steerToward(ant, tx, ty, baseSpeed); return; }
+    var d0 = (field && inBounds(gx, gy)) ? field[idx(gx, gy)] : -1;
+    /* campo inválido ou célula fora do mapa: vai direto ao alvo.
+       Sem esta guarda, um valor que não é número fazia toda célula
+       vizinha "passar" no teste e a formiga rumava sempre para o
+       canto inferior direito da tela, onde ficava presa. */
+    if (typeof d0 !== 'number' || d0 < 0) { steerToward(ant, tx, ty, baseSpeed); return; }
     if (d0 <= 2) { steerToward(ant, tx, ty, baseSpeed); return; }
     var bestX = gx, bestY = gy, bestD = d0;
     for (var dy = -2; dy <= 2; dy++) {
@@ -1339,7 +1350,7 @@
         var nx = gx + dx, ny = gy + dy;
         if (!inBounds(nx, ny)) continue;
         var d = field[idx(nx, ny)];
-        if (d < 0 || d >= bestD) continue;
+        if (typeof d !== 'number' || d < 0 || d >= bestD) continue;
         /* o caminho até a célula vizinha precisa estar aberto:
            sem isso a formiga tentaria atravessar a parede em direção
            a um túnel do outro lado e ficaria empurrando a areia */
@@ -1351,6 +1362,19 @@
         if (!clear) continue;
         bestD = d; bestX = nx; bestY = ny;
       }
+    }
+    if (bestX === gx && bestY === gy) {
+      // nenhum vizinho desce o gradiente (beco ou mapa velho):
+      // mira o alvo direto, ou fareja ao redor se já está nele
+      if (Math.hypot(tx - ant.x, ty - ant.y) > 1.5) {
+        steerToward(ant, tx, ty, baseSpeed);
+      } else {
+        ant.wander += (Math.random() - 0.5) * 0.3;
+        ant.vx += (Math.cos(ant.wander) * 0.34 * ant.speedFactor - ant.vx) * 0.08;
+        ant.vy += (Math.sin(ant.wander) * 0.34 * ant.speedFactor - ant.vy) * 0.08;
+        clampSpeed(ant, 0.42 * ant.speedFactor);
+      }
+      return;
     }
     var maxSpeed = antTopSpeed(ant, baseSpeed);
     var vx = bestX - ant.x, vy = bestY - ant.y;
@@ -1518,6 +1542,17 @@
     var storedFoodCount = 0;
     for (var sfi = 0; sfi < foods.length; sfi++) if (foods[sfi].stored) storedFoodCount++;
     var pantryLow = storedFoodCount < Math.max(3, ants.length * 0.32);
+    /* exploradoras: quantas já estão lá fora farejando a superfície.
+       Poucas de cada vez — o resto escava, cuida da cria e carrega. */
+    var scoutCount = 0, workerCount = 0;
+    for (var sci = 0; sci < ants.length; sci++) {
+      if (ants[sci].caste === 'worker') {
+        workerCount++;
+        if (ants[sci].scoutTimer > 0) scoutCount++;
+      }
+    }
+    var maxScouts = workerCount <= 2 ? 1 :
+      Math.min(6, Math.max(2, Math.round(workerCount * 0.2)));
     // mapa dos túneis atualizado de tempos em tempos (a escavação muda o caminho)
     if (!distEntrance || frameCount - lastFieldFrame > 150) {
       recomputeFields(allowedDigWeight);
@@ -1581,7 +1616,12 @@
       /* --- RAINHA --- */
       if (ant.caste === 'queen') {
         ant.energy = Math.max(10, ant.energy - 0.001);
-        var distRoyal = Math.hypot(ant.x - royal.x, ant.y - royal.y);
+        /* ATENÇÃO ao nome: distRoyal é o CAMPO de distâncias global
+           que as operárias usam para voltar à câmara real. Chamar
+           esta distância local de distRoyal sombreava o campo para a
+           função inteira, e quem carregava comida recebia um número
+           no lugar do mapa — rumando para o canto da tela. */
+        var queenDist = Math.hypot(ant.x - royal.x, ant.y - royal.y);
         if (!ant.settled) {
           var tx = royal.x, ty = royal.y;
           if (ant.y < surfaceRow + 2 && Math.abs(ant.x - entranceX) > 3) {
@@ -1611,7 +1651,7 @@
           ant.bobPhase += qMoved * 2.2;
           ant.antennaPhase += 0.16;
           ant.angle = angleLerpTurn(ant.angle, Math.atan2(ant.vy, ant.vx), 0.07);
-          if (distRoyal < 3.5) {
+          if (queenDist < 3.5) {
             ant.settled = true;
             ant.layCooldown = 150;
             for (var oy2 = -3; oy2 <= 2; oy2++) {
@@ -1624,15 +1664,21 @@
             milestone('royal', 'A rainha escavou a câmara real. Agora ela põe os primeiros ovos.');
           }
         } else {
-          if (distRoyal > 3.5) {
-            ant.vx = (royal.x - ant.x) * 0.08;
-            ant.vy = (royal.y - ant.y) * 0.08;
-          } else if (Math.random() < 0.02) {
-            ant.vx = (Math.random() - 0.5) * 0.1;
-            ant.vy = (Math.random() - 0.5) * 0.05;
-            ant.grooming = Math.random() < 0.4;   // rainha se limpa entre posturas
-          } else if (Math.random() < 0.01) {
-            ant.grooming = false;
+          /* rainha instalada quase não se mexe: fica no centro da
+             câmara pondo ovos, só se ajeita de vez em quando e se
+             limpa entre uma postura e outra */
+          if (queenDist > 2.6) {
+            ant.vx += ((royal.x - ant.x) / queenDist * 0.07 - ant.vx) * 0.05;
+            ant.vy += ((royal.y - ant.y) / queenDist * 0.07 - ant.vy) * 0.05;
+          } else {
+            ant.vx *= 0.9; ant.vy *= 0.9;         // freia até quase parar
+            if (Math.random() < 0.0022) {
+              ant.vx = (Math.random() - 0.5) * 0.045;
+              ant.vy = (Math.random() - 0.5) * 0.02;
+              ant.grooming = Math.random() < 0.5;
+            } else if (Math.random() < 0.004) {
+              ant.grooming = false;
+            }
           }
           if (!isSolid(gx, gy + 1)) ant.vy += 0.08;
           else if (ant.vy > 0) ant.vy = 0;
@@ -1783,6 +1829,7 @@
       }
 
       /* --- OPERÁRIA livre: prioridades --- */
+      if (ant.scoutCooldown > 0) ant.scoutCooldown -= pantryLow ? 2 : 1;
       // de noite, quem está na superfície volta para dentro
       if (night && ant.y < surfaceRow - 0.5 && Math.abs(ant.x - entranceX) > 4) {
         steerToward(ant, entranceX, surfaceRow + 3, 0.44);
@@ -1843,6 +1890,53 @@
         steerUpward(ant, entranceX);
         moveWithCollision(ant);
         continue;
+      }
+      /* explorar a superfície: sem comida conhecida lá fora, algumas
+         operárias sobem e farejam os arredores em vez de só escavar.
+         Se acharem comida, a prioridade de cima assume na hora —
+         pegam e voltam para a rainha, a cria ou o celeiro. */
+      if (!surfaceFood && !night && ant.scoutTimer <= 0 &&
+          ant.scoutCooldown <= 0 && scoutCount < maxScouts &&
+          Math.random() < ((ants.length <= 8 ? 0.002 : 0.0012) +
+            ant.boldness * 0.003) * (pantryLow ? 2.2 : 1)) {
+        ant.scoutTimer = 650 + Math.floor(Math.random() * 650);
+        ant.scoutX = 0;
+        scoutCount++;
+      }
+      if (ant.scoutTimer > 0) {
+        if (night) {
+          ant.scoutTimer = 0; ant.scoutX = 0;
+          ant.scoutCooldown = 500 + Math.floor(Math.random() * 600);
+        } else if (--ant.scoutTimer <= 0) {
+          // exploração cumprida: volta para dentro e descansa da rua
+          ant.scoutX = 0;
+          ant.scoutCooldown = 750 + Math.floor(Math.random() * 950);
+        } else {
+          if (ant.y > surfaceRow + 1) {
+            steerUpward(ant, entranceX);
+          } else {
+            if (!ant.scoutX || Math.abs(ant.x - ant.scoutX) < 2.5) {
+              if (ant.scoutX && Math.random() < 0.7) {
+                ant.pauseTimer = 16 + Math.random() * 30;  // para e fareja o ar
+              }
+              // lado menos explorado no momento, longe da entrada
+              var scoutsLeft = 0, scoutsRight = 0;
+              for (var soi = 0; soi < ants.length; soi++) {
+                if (ants[soi] !== ant && ants[soi].scoutX) {
+                  if (ants[soi].scoutX < entranceX) scoutsLeft++; else scoutsRight++;
+                }
+              }
+              var scoutSide = scoutsLeft < scoutsRight ? -1 :
+                (scoutsRight < scoutsLeft ? 1 : (Math.random() < 0.5 ? -1 : 1));
+              var scoutDist = 11 + Math.random() * Math.min(58, cols * 0.34);
+              ant.scoutX = Math.max(6, Math.min(cols - 7,
+                entranceX + scoutSide * scoutDist));
+            }
+            steerToward(ant, ant.scoutX, surfaceRow - 1, 0.44);
+          }
+          moveWithCollision(ant);
+          continue;
+        }
       }
       // escavar seguindo o blueprint
       if (ant.digCooldown <= 0 && ant.y >= surfaceRow - 1) {
@@ -2123,7 +2217,7 @@
 
     /* --- gáster (abdômen) listrado, respirando e balançando --- */
     var breathe = 1 + Math.sin(frameCount * 0.045 + ant.bobPhase * 0.4) *
-      (ant.caste === 'queen' && ant.settled ? 0.045 : 0.022);
+      (ant.caste === 'queen' && ant.settled ? 0.028 : 0.022);
     var gasterSway = moving ? Math.sin(ant.bobPhase - 0.9) * 0.09 : Math.sin(frameCount * 0.03 + ant.wander) * 0.03;
     ctx.save();
     ctx.translate(-2.15, 0);
